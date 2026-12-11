@@ -12,7 +12,7 @@ class OptionsTests(unittest.TestCase):
         self.assertEqual(options.camera, 2)
         self.assertFalse(options.start_paused)
         self.assertFalse(options.pointer_only)
-        self.assertEqual(options.sensitivity, .39)
+        self.assertIsNone(options.sensitivity)
 
     def test_new_options(self):
         opts = parse_options(['--list-cameras', '--start-paused', '--pointer-only',

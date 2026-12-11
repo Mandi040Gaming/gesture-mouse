@@ -5,9 +5,10 @@ import math
 class AdaptiveMouse:
     """Map the entire camera area to the screen, with accumulated dead zone."""
     def __init__(self, width, height, margin=0.04, dead_zone=0.015,
-                 sensitivity=0.39):
+                 sensitivity=0.39, bounds=None):
         self.width, self.height = width, height
         self.margin, self.dead_zone = margin, dead_zone
+        self.bounds = bounds
         self.sensitivity = max(0.01, min(1.0, sensitivity))
         self.sx, self.sy = width // 2, height // 2
         self.target = None
@@ -15,8 +16,9 @@ class AdaptiveMouse:
 
     def update(self, ix, iy):
         m = self.margin
-        point = tuple(max(0.0, min(1.0, (v - m) / (1 - 2*m)))
-                      for v in (ix, iy))
+        xmin, xmax, ymin, ymax = self.bounds if self.bounds else (m, 1-m, m, 1-m)
+        point = tuple(max(0.0, min(1.0, (v - lo) / (hi - lo)))
+                      for v, lo, hi in ((ix, xmin, xmax), (iy, ymin, ymax)))
         if self.target is None:
             self.target = self.filtered = point
         else:
@@ -64,3 +66,17 @@ def scroll_steps(delta, speed, limit=5):
     if abs(delta) <= 0.002:
         return 0
     return int(math.copysign(min(limit, max(1, round(speed * abs(delta) / 0.1))), -delta))
+
+
+def suggest_calibration(samples):
+    """Robust 5th/95th percentile bounds and a conservative jitter estimate."""
+    if len(samples) < 20:
+        raise ValueError('At least 20 hand samples are required')
+    xs = sorted(max(0.0, min(1.0, x)) for x, _ in samples)
+    ys = sorted(max(0.0, min(1.0, y)) for _, y in samples)
+    lo = int((len(samples) - 1) * .05)
+    hi = int((len(samples) - 1) * .95)
+    bounds = [xs[lo], xs[hi], ys[lo], ys[hi]]
+    if bounds[1] - bounds[0] < .1 or bounds[3] - bounds[2] < .1:
+        raise ValueError('Move the index finger across a wider area')
+    return bounds

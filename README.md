@@ -101,6 +101,39 @@ Beim Scrollen werden große Erkennungssprünge begrenzt. Screenshots erhalten ei
 
 ---
 
+## Profile, Training und Kalibrierung
+
+```bat
+run.bat --settings
+run.bat --profile Standard --training
+```
+
+Im Einstellungsfenster können Profile angelegt, geladen und gespeichert werden. Dazu einen neuen Namen eintragen und speichern; mit „Profil laden“ werden vorhandene Werte geladen. Kamera, Empfindlichkeit, Totzone, Screenshot-Optionen, Startmodus, Töne und Diagnoseanzeige sind pro Profil einstellbar. Jeder erkannten Geste kann eine bestehende Aktion zugeordnet werden; `KEINE` deaktiviert sie. Einstellungen werden lokal in `%USERPROFILE%\.gesture_mouse\settings.json` gespeichert. Eine ungültige Datei wird nicht automatisch überschrieben. Das Einstellungsfenster unterstützt Deutsch und Englisch; die Sprachauswahl gilt nach erneutem Öffnen. Ältere Teile der Anwendung sind noch nicht vollständig übersetzt.
+
+Im **Trainingsmodus** erkennt und zeigt das Programm Gesten, sendet aber keine Maus- oder Tastatureingaben und erstellt keine Screenshots. Die Anzeige zeigt erkannte Geste, zugeordnete Aktion und die Anzahl übereinstimmender Frames (kein KI-Konfidenzwert). Mit `T` im Kamerafenster zwischen Training und Livebetrieb wechseln. Der Wechsel zurück aktiviert echte Eingaben; vorher Umgebung prüfen.
+
+Für die Kalibrierung im Training `K` drücken, den Zeigefinger über den gewünschten Bereich bewegen und erneut `K` drücken. Mindestens 20 Bilder und ausreichend Bewegung sind nötig. `Y` übernimmt den vorgeschlagenen Bereich und speichert ihn im aktiven Profil, `N` verwirft ihn. Die Anwendung bleibt im Trainingsmodus. Die Kalibrierung ist ein statistischer Vorschlag, keine trainierte KI; mit einer neuen Kalibrierung kann sie ersetzt werden.
+
+### Experimentelle persönliche Erkennung
+
+```bat
+run.bat --training --personal-model "%USERPROFILE%\.gesture_mouse\examples.json"
+```
+
+Eine Geste stabil halten und `L` drücken, um ein Beispiel der **aktuell regelbasiert erkannten** Geste im Speicher zu sammeln. Für mindestens zwei Gesten je mindestens drei Beispiele aufnehmen. Die experimentelle lokale Ähnlichkeitssuche zeigt ihren Vorschlag im Trainingsfenster an; sie steuert bewusst keine Aktionen. `J` speichert die Beispiele ausdrücklich in die angegebene Datei. Sie enthält normalisierte Hand-Landmark-Koordinaten und Gestenlabels, keine Kamerabilder. Die Datei kann sensible biometrische Merkmale enthalten: privat halten, nicht committen und zum Löschen entfernen. Ohne `--personal-model` werden keine Beispiele gesammelt oder geladen. Die Qualität ist nicht validiert und ersetzt die reguläre Erkennung nicht.
+
+### Optionale lokale Sprachsteuerung
+
+Sprachsteuerung ist standardmäßig aus. Installiere die optionalen Pakete mit `.venv\Scripts\python.exe -m pip install -r requirements-voice.txt` und besorge ein passendes **Vosk-Sprachmodell** separat. Anschließend z. B.:
+
+```bat
+run.bat --voice-model "C:\Pfad\zum\entpackten-vosk-modell"
+```
+
+Nur mit dieser Option wird das Mikrofon aktiviert. Die Erkennung läuft mit dem angegebenen Modell lokal; die Anwendung sendet keine Audiodaten an einen Cloud-Dienst und lädt kein Sprachmodell herunter. Exakt erkannte Befehle sind `pause`/`pausieren`, `resume`/`fortsetzen`, `screenshot`/`bildschirmfoto` und `stop`/`beenden`. Welche davon verstanden werden, hängt von der Sprache des Modells ab. Im Training und während der Pause sind Sprach-Screenshots gesperrt. Spracherkennung kann Fehler machen; nicht als alleinigen Sicherheitsmechanismus verwenden. Der optionale Ton meldet bestätigte Gesten, Änderungen des Pausenzustands und per Geste erstellte Screenshots; er lässt sich unabhängig von der Diagnoseanzeige abschalten.
+
+---
+
 ## ⚙️ Konfiguration
 
 Oben in `gesture_mouse.py` findest du alle Einstellungen:
@@ -129,6 +162,10 @@ GestureMouse/
 ├── gesture_mouse.py        # Hauptprogramm
 ├── gesture_core.py         # Bewegungs- und Zustandslogik
 ├── app_options.py          # Startoptionen
+├── settings.py             # Lokale Profile und Validierung
+├── settings_ui.py          # Zweisprachiges Einstellungsfenster
+├── personal_model.py       # Experimentelle lokale Diagnose
+├── voice_control.py        # Optionale lokale Sprachsteuerung
 ├── model_manager.py        # Sicherer Modell-Download
 ├── tests/                  # Hardware-unabhängige Tests
 ├── install_and_run.bat     # Installer + Starter (Windows)

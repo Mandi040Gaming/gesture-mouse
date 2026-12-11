@@ -1,0 +1,3 @@
+# Optional: local voice recognition, install separately.
+vosk>=0.3.45,<0.4
+sounddevice>=0.4,<1
