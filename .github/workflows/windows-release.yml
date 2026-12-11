@@ -29,14 +29,7 @@ jobs:
           "APP_VERSION=$version" >> $env:GITHUB_ENV
           "RELEASE_TAG=v$version" >> $env:GITHUB_ENV
       - name: Build application
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Continue'
-          pyinstaller --noconfirm packaging/GestureMouse.spec 2>&1 | Tee-Object -Variable buildLog
-          if ($LASTEXITCODE -ne 0) {
-            $buildLog | Select-Object -Last 25 | ForEach-Object { Write-Output "::error::$($_.ToString().Replace('%','%25').Replace([char]13,'%0D').Replace([char]10,'%0A'))" }
-            exit $LASTEXITCODE
-          }
+        run: python packaging/build_executable.py
       - name: Smoke-test packaged imports
         shell: pwsh
         run: |
