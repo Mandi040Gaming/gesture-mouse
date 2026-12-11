@@ -50,16 +50,16 @@ pip install --upgrade mediapipe
 
 **Lösung:** Lade die Datei manuell herunter:
 ```
-https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task
+https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
 ```
-Lege sie als `hand_landmarker.task` **neben** `gesture_mouse.py`.
+Beim Quellcode-Start lege sie als `hand_landmarker.task` **neben** `gesture_mouse.py`. Bei der installierten Version gehört sie nach `%LOCALAPPDATA%\GestureMouse\hand_landmarker.task` (Ordner bei Bedarf erstellen).
 
 ---
 
 ### ❌ `ModuleNotFoundError: No module named 'cv2'`
 
 ```bash
-pip install opencv-python
+python -m pip install -r requirements.txt
 ```
 
 ---
@@ -67,7 +67,7 @@ pip install opencv-python
 ### ❌ `ModuleNotFoundError: No module named 'pyautogui'`
 
 ```bash
-pip install pyautogui
+python -m pip install -r requirements.txt
 ```
 
 ---
@@ -75,7 +75,7 @@ pip install pyautogui
 ### ❌ `ModuleNotFoundError: No module named 'PyQt5'`
 
 ```bash
-pip install PyQt5
+python -m pip install -r requirements.txt
 ```
 
 ---
@@ -83,7 +83,7 @@ pip install PyQt5
 ### ❌ `ModuleNotFoundError: No module named 'keyboard'`
 
 ```bash
-pip install keyboard
+python -m pip install -r requirements.txt
 ```
 > **Hinweis:** `keyboard` benötigt auf manchen Systemen Administrator-Rechte.
 > Starte `run.bat` als Administrator wenn Hotkeys nicht funktionieren.
@@ -146,7 +146,7 @@ INFO: Created TensorFlow Lite XNNPACK delegate for CPU.
 W0000 ... inference_feedback_manager.cc ...
 W0000 ... landmark_projection_calculator.cc ...
 ```
-Das Programm unterdrückt diese automatisch beim Start.
+Diese Meldungen können zur Diagnose weiterhin angezeigt werden.
 
 ---
 
