@@ -27,6 +27,7 @@ def ensure_model(path, url, callback=None):
         if total > 0 and callback:
             callback(f"Download: {min(100, int(count * block_size * 100 / total))}%")
     try:
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         with tempfile.NamedTemporaryFile(dir=os.path.dirname(os.path.abspath(path)),
                                          suffix=".download", delete=False) as temp:
             temp_path = temp.name

@@ -60,7 +60,17 @@
 
 ## 🚀 Installation
 
-### Schnellstart (empfohlen)
+### Windows-Programm installieren
+
+Sobald ein Windows-Release veröffentlicht ist, lade unter [GitHub Releases](https://github.com/Mandi040Gaming/gesture-mouse/releases) die Datei `GestureMouse-Setup-vX.Y.Z.exe` herunter und starte sie. Der Installer erstellt einen Startmenüeintrag und optional eine Desktop-Verknüpfung. Python und der Quellcode sind für die installierte Version nicht nötig. Bei der ersten Nutzung lädt die Anwendung das MediaPipe-Modell herunter.
+
+**Hinweis:** Ein Installer ist erst verfügbar, nachdem ein Release gebaut und veröffentlicht wurde. Der Installer ist derzeit nicht digital signiert; Windows SmartScreen kann daher warnen. Lade ihn ausschließlich aus dem offiziellen Repository herunter und prüfe die Herkunft.
+
+### Updates
+
+Das Startfenster prüft beim Öffnen die neueste veröffentlichte stabile GitHub-Version; alternativ „Nach Updates suchen“ anklicken. Für die Prüfung wird eine Netzwerkverbindung zu GitHub aufgebaut. Wenn eine neuere Version mit Installer und passender `.sha256`-Datei vorhanden ist, erscheint eine Nachfrage. Nur nach Zustimmung wird der Installer in `Downloads` geladen und per SHA-256 auf Übereinstimmung geprüft. Danach die laufende Anwendung beenden und den Installer **selbst** starten. Es werden keine Updates automatisch ausgeführt. Die Prüfsumme schützt vor beschädigten Downloads, ersetzt aber keine digitale Signatur und schützt nicht vor einem kompromittierten Release-Konto. Git-Commits allein sind keine Updates: Es muss ein GitHub Release veröffentlicht werden.
+
+### Aus dem Quellcode starten (Entwicklung)
 ```
 Doppelklick auf install_and_run.bat
 ```
@@ -75,10 +85,10 @@ python gesture_mouse.py
 ```
 
 ### Voraussetzungen
-- **Python 3.10+** ([python.org](https://www.python.org/downloads/))
+- **Python 3.10+** nur für den Quellcode-Start ([python.org](https://www.python.org/downloads/)); für die installierte Version nicht erforderlich
 - **Windows 10/11** (64-bit)
 - **Webcam** (USB oder integriert)
-- Internetverbindung beim ersten Start (Modell-Download). Das Modell wird neben dem Skript gespeichert; Screenshots ebenfalls. Beide können sensible bzw. große lokale Dateien sein.
+- Internetverbindung für den ersten Modell-Download und Updateprüfungen. Installierte Version: Modell und Log unter `%LOCALAPPDATA%\GestureMouse`, Screenshots standardmäßig unter `%USERPROFILE%\Pictures\GestureMouse`, Profile unter `%USERPROFILE%\.gesture_mouse`. Beim Quellcode-Start liegen Modell und Screenshots weiterhin neben dem Skript.
 
 ---
 
@@ -95,7 +105,7 @@ run.bat 0 --sensitivity 0.25 --screenshot-hold 5 --screenshot-dir "%USERPROFILE%
 run.bat --help
 ```
 
-Ohne Kamera-Index erscheint weiterhin die Kameraauswahl. `--list-cameras` lädt kein Modell herunter. `--start-paused` startet mit deaktivierter Steuerung; `F9` oder `P` im Kamerafenster setzt sie fort. Die Empfindlichkeit muss größer als 0 und höchstens 1 sein. Die Screenshot-Haltedauer ist in Sekunden anzugeben; der Zielordner wird bei Bedarf erstellt. Ohne `--screenshot-dir` werden Screenshots neben dem Programm gespeichert.
+Ohne Kamera-Index erscheint weiterhin die Kameraauswahl. `--list-cameras` lädt kein Modell herunter. `--start-paused` startet mit deaktivierter Steuerung; `F9` oder `P` im Kamerafenster setzt sie fort. Die Empfindlichkeit muss größer als 0 und höchstens 1 sein. Die Screenshot-Haltedauer ist in Sekunden anzugeben; der Zielordner wird bei Bedarf erstellt. Ohne `--screenshot-dir` werden Screenshots beim Quellcode-Start neben dem Skript und bei der installierten Version unter `Pictures\GestureMouse` gespeichert.
 
 Beim Scrollen werden große Erkennungssprünge begrenzt. Screenshots erhalten eindeutige Dateinamen, damit schnell aufeinanderfolgende Aufnahmen einander praktisch nicht überschreiben.
 
@@ -124,7 +134,7 @@ Eine Geste stabil halten und `L` drücken, um ein Beispiel der **aktuell regelba
 
 ### Optionale lokale Sprachsteuerung
 
-Sprachsteuerung ist standardmäßig aus. Installiere die optionalen Pakete mit `.venv\Scripts\python.exe -m pip install -r requirements-voice.txt` und besorge ein passendes **Vosk-Sprachmodell** separat. Anschließend z. B.:
+Sprachsteuerung ist standardmäßig aus. Im installierten Programm sind die Sprachpakete enthalten; ein **Vosk-Sprachmodell** muss separat bereitgestellt und beim Start per Befehlszeile angegeben werden. Beim Quellcode-Start zuerst `.venv\Scripts\python.exe -m pip install -r requirements-voice.txt` ausführen. Beispiel für den Quellcode-Start:
 
 ```bat
 run.bat --voice-model "C:\Pfad\zum\entpackten-vosk-modell"
@@ -179,6 +189,20 @@ GestureMouse/
 │   └── GESTURES.md
 └── .github/workflows/      # Automatisierte Tests
 ```
+
+---
+
+## Windows-Build und Veröffentlichung (für Maintainer)
+
+Auf Windows 10/11 mit Python 3.11 und Inno Setup 6:
+
+```bat
+python -m pip install -r requirements.txt -r requirements-voice.txt "pyinstaller>=6.10,<7"
+pyinstaller --noconfirm packaging/GestureMouse.spec
+"%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" /DAppVersion=3.0.0 /DReleaseTag=v3.0.0 packaging\installer.iss
+```
+
+Der Workflow **Windows installer** baut auf GitHub Actions das Programm und stellt den Installer samt SHA-256 als Workflow-Artefakt bereit. Nach Merge in den Standardbranch kann er manuell gestartet werden. Für ein veröffentlichtes Update muss die Version in `version.py` erhöht und ein passender Tag `vX.Y.Z` auf den Release-Commit gesetzt werden. Der Tag-Workflow erstellt anschließend ein GitHub Release mit Installer und Prüfsumme. Ein Branch-Push oder PR alleine veröffentlicht keinen Installer. Vor einer Veröffentlichung Installer, Deinstallation, bestehende Profile, Kamera, optionale Sprachfunktion und Update von einer älteren Version unter Windows manuell testen.
 
 ---
 

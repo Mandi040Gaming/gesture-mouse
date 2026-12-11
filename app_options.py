@@ -1,9 +1,11 @@
 """Command-line options kept independent of GUI and camera libraries."""
 import argparse
 import math
+import sys
 from pathlib import Path
 
-DEFAULT_SCREENSHOTS = Path(__file__).resolve().parent
+DEFAULT_SCREENSHOTS = (Path.home() / "Pictures" / "GestureMouse"
+                       if getattr(sys, "frozen", False) else Path(__file__).resolve().parent)
 
 
 def positive_float(value):

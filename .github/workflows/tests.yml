@@ -13,4 +13,4 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: python -m pip install -r requirements.txt
       - run: python -m unittest discover -s tests -v
-      - run: python -m py_compile gesture_mouse.py gesture_core.py model_manager.py app_options.py settings.py settings_ui.py personal_model.py voice_control.py
+      - run: python -m py_compile gesture_mouse.py gesture_core.py model_manager.py app_options.py settings.py settings_ui.py personal_model.py voice_control.py launcher.py updater.py version.py

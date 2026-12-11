@@ -52,7 +52,7 @@ pip install --upgrade mediapipe
 ```
 https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
 ```
-Lege sie als `hand_landmarker.task` **neben** `gesture_mouse.py`.
+Beim Quellcode-Start lege sie als `hand_landmarker.task` **neben** `gesture_mouse.py`. Bei der installierten Version gehört sie nach `%LOCALAPPDATA%\GestureMouse\hand_landmarker.task` (Ordner bei Bedarf erstellen).
 
 ---
 

@@ -68,7 +68,9 @@ import mediapipe as mp
 # ═══════════════════════════════════════════════════════════════
 #  KONFIGURATION
 # ═══════════════════════════════════════════════════════════════
-MODEL_PATH  = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hand_landmarker.task")
+MODEL_PATH  = (os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "GestureMouse", "hand_landmarker.task")
+               if getattr(sys, "frozen", False) else
+               os.path.join(os.path.dirname(os.path.abspath(__file__)), "hand_landmarker.task"))
 MODEL_URL   = ("https://storage.googleapis.com/mediapipe-models/"
                "hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task")
 
