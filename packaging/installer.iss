@@ -21,13 +21,23 @@ SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayIcon={app}\GestureMouse.exe
 CloseApplications=yes
+[Languages]
+Name: "en"; MessagesFile: "compiler:Default.isl"
+Name: "de"; MessagesFile: "compiler:Languages\German.isl"
+[CustomMessages]
+en.DesktopIcon=Create a desktop shortcut
+de.DesktopIcon=Desktop-Verknüpfung erstellen
+en.Launch=Launch Gesture Mouse
+de.Launch=Gesture Mouse starten
+en.Settings=Settings
+de.Settings=Einstellungen
 [Files]
 Source: "..\dist\GestureMouse\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 [Icons]
 Name: "{group}\Gesture Mouse"; Filename: "{app}\GestureMouse.exe"
-Name: "{group}\Einstellungen"; Filename: "{app}\GestureMouse.exe"; Parameters: "--settings"
+Name: "{group}\{cm:Settings}"; Filename: "{app}\GestureMouse.exe"; Parameters: "--settings"
 Name: "{autodesktop}\Gesture Mouse"; Filename: "{app}\GestureMouse.exe"; Tasks: desktopicon
 [Tasks]
-Name: desktopicon; Description: "Desktop-Verknüpfung erstellen"; Flags: unchecked
+Name: desktopicon; Description: "{cm:DesktopIcon}"; Flags: unchecked
 [Run]
-Filename: "{app}\GestureMouse.exe"; Description: "Gesture Mouse starten"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\GestureMouse.exe"; Description: "{cm:Launch}"; Flags: nowait postinstall skipifsilent

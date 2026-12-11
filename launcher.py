@@ -11,6 +11,10 @@ from tkinter import ttk, messagebox
 
 from updater import check_updates, download_update
 from version import __version__
+from i18n import tr
+from settings import load_store
+from app_options import DEFAULT_SCREENSHOTS
+import webbrowser
 
 
 def dispatch(args):
@@ -21,6 +25,13 @@ def dispatch(args):
 
 
 def main():
+    try:
+        store = load_store()
+        profile = store['profiles'][store['active']]
+    except (OSError, ValueError):
+        profile = {'language': 'de', 'auto_update': True, 'screenshot_dir': ''}
+    lang = profile['language']
+    t = lambda key, **kw: tr(lang, key, **kw)
     root = tk.Tk()
     root.title(f'Gesture Mouse {__version__}')
     try:
@@ -30,13 +41,13 @@ def main():
     except tk.TclError:
         pass
     root.resizable(False, False)
-    root.geometry('480x310')
+    root.geometry('520x410')
     frame = ttk.Frame(root, padding=22)
     frame.pack(fill='both', expand=True)
     ttk.Label(frame, text='Gesture Mouse', font=('Segoe UI', 20, 'bold')).pack(anchor='w')
-    ttk.Label(frame, text=f'Handgesten-Steuerung  ·  Version {__version__}',
+    ttk.Label(frame, text=f"{t('subtitle')}  ·  Version {__version__}",
               font=('Segoe UI', 10)).pack(anchor='w', pady=(0, 15))
-    status = tk.StringVar(value='Bereit. Updates werden über GitHub geprüft.')
+    status = tk.StringVar(value=t('ready'))
     events = queue.Queue()
     busy = [False]
     children = []
@@ -45,15 +56,16 @@ def main():
         # Avoid accidental parallel instances and competing access to the camera.
         children[:] = [p for p in children if p.poll() is None]
         if children:
-            messagebox.showinfo('Gesture Mouse', 'Das Programm oder die Einstellungen sind bereits geöffnet.', parent=root)
+            messagebox.showinfo('Gesture Mouse', t('already_open'), parent=root)
             return
         try:
             children.append(dispatch(args))
         except OSError as exc:
-            messagebox.showerror('Start fehlgeschlagen', str(exc), parent=root)
+            messagebox.showerror(t('start_failed'), str(exc), parent=root)
 
-    ttk.Button(frame, text='▶  Gesture Mouse starten', command=lambda: start_child(['--run'])).pack(fill='x', pady=3)
-    ttk.Button(frame, text='⚙  Einstellungen und Profile', command=lambda: start_child(['--settings'])).pack(fill='x', pady=3)
+    ttk.Button(frame, text='▶  ' + t('start'), command=lambda: start_child(['--run'])).pack(fill='x', pady=3)
+    ttk.Button(frame, text='⚙  ' + t('settings'), command=lambda: start_child(['--settings'])).pack(fill='x', pady=3)
+    ttk.Button(frame, text='▷  ' + t('training'), command=lambda: start_child(['--run', '--training'])).pack(fill='x', pady=3)
 
     def worker_check(manual):
         try:
@@ -65,7 +77,7 @@ def main():
         if busy[0]:
             return
         busy[0] = True
-        status.set('Suche auf GitHub nach Updates …')
+        status.set(t('checking'))
         threading.Thread(target=worker_check, args=(manual,), daemon=True).start()
 
     def worker_download(update):
@@ -82,34 +94,43 @@ def main():
                 busy[0] = False
                 if kind == 'checked':
                     if data is None:
-                        status.set('Keine neuere veröffentlichte Version gefunden.')
+                        status.set(t('no_updates'))
                         if manual:
-                            messagebox.showinfo('Updates', 'Keine neuere veröffentlichte Version gefunden.', parent=root)
+                            messagebox.showinfo(t('updates'), t('no_updates'), parent=root)
                     else:
-                        status.set(f"Update {data['tag']} verfügbar.")
-                        if messagebox.askyesno('Update verfügbar',
-                            f"Version {data['tag']} ist verfügbar. Den Windows-Installer nach Downloads herunterladen?\n\n"
-                            'Der Download wird per SHA-256 geprüft, aber nicht automatisch ausgeführt. '
-                            'Der Installer ist nicht digital signiert.', parent=root):
+                        status.set(t("update_available", version=data["tag"]))
+                        if messagebox.askyesno(t('updates'),
+                            t('download_prompt', version=data['tag']), parent=root):
                             busy[0] = True
-                            status.set('Update wird heruntergeladen …')
+                            status.set(t('downloading'))
                             threading.Thread(target=worker_download, args=(data,), daemon=True).start()
                 elif kind == 'downloaded':
-                    status.set('Update heruntergeladen und SHA-256 geprüft.')
-                    messagebox.showinfo('Download abgeschlossen',
-                        f'Der Installer wurde gespeichert:\n{data}\n\nGesture Mouse beenden und den Installer selbst starten.', parent=root)
+                    status.set(t('downloaded'))
+                    messagebox.showinfo(t('download_done'), t('download_path', path=data), parent=root)
                 else:
-                    status.set('Updateprüfung bzw. Download nicht möglich.')
+                    status.set(t('update_error'))
                     if manual or kind == 'download_error':
                         messagebox.showerror('Update', str(data), parent=root)
         except queue.Empty:
             pass
         root.after(150, poll)
 
-    ttk.Button(frame, text='↻  Nach Updates suchen', command=check).pack(fill='x', pady=3)
-    ttk.Label(frame, textvariable=status, wraplength=420).pack(anchor='w', pady=(12, 0))
+    ttk.Button(frame, text='↻  ' + t('updates'), command=check).pack(fill='x', pady=3)
+    def open_screenshots():
+        try:
+            folder = Path(profile['screenshot_dir'] or DEFAULT_SCREENSHOTS).expanduser()
+            folder.mkdir(parents=True, exist_ok=True)
+            os.startfile(str(folder))
+        except (OSError, AttributeError) as exc:
+            messagebox.showerror(t('error'), str(exc), parent=root)
+    ttk.Button(frame, text=t('open_screenshots'), command=open_screenshots).pack(fill='x', pady=3)
+    help_url = ('https://github.com/Mandi040Gaming/gesture-mouse/blob/main/README.en.md'
+                if lang == 'en' else 'https://github.com/Mandi040Gaming/gesture-mouse')
+    ttk.Button(frame, text=t('help'), command=lambda: webbrowser.open(help_url)).pack(fill='x', pady=3)
+    ttk.Label(frame, textvariable=status, wraplength=470).pack(anchor='w', pady=(8, 0))
     root.after(150, poll)
-    root.after(500, lambda: check(False))
+    if profile['auto_update']:
+        root.after(500, lambda: check(False))
     root.mainloop()
 
 
@@ -141,7 +162,12 @@ def entrypoint():
         except Exception as exc:
             import traceback
             traceback.print_exc()
-            messagebox.showerror('Gesture Mouse', f'{exc}\n\nSiehe gesture-mouse.log im lokalen App-Datenordner.')
+            try:
+                store = load_store()
+                language = store['profiles'][store['active']]['language']
+            except (OSError, ValueError):
+                language = 'de'
+            messagebox.showerror('Gesture Mouse', f'{exc}\n\n{tr(language, "app_error_log")}')
             raise
     else:
         main()

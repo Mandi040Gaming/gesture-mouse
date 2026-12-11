@@ -1,5 +1,7 @@
 # Troubleshooting
 
+**Deutsch** | [English](TROUBLESHOOTING.en.md)
+
 ---
 
 ## Häufige Fehler & Lösungen

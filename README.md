@@ -1,12 +1,14 @@
 # 🖱️ Gesture Mouse Controller
 
+**Deutsch** | [English](README.en.md)
+
 **Steuere deinen Mauszeiger mit Handgesten über die Kamera – kein Touchscreen, keine Maus nötig.**
 
 ![Python](https://img.shields.io/badge/Python-3.10%2B-blue?logo=python)
 ![Platform](https://img.shields.io/badge/Platform-Windows-lightgrey?logo=windows)
 ![License](https://img.shields.io/badge/License-MIT-green)
 ![MediaPipe](https://img.shields.io/badge/MediaPipe-0.10.30%2B-orange)
-![Version](https://img.shields.io/badge/Version-3.0-brightgreen)
+![Version](https://img.shields.io/badge/Version-3.1-brightgreen)
 
 ---
 
@@ -68,7 +70,7 @@ Sobald ein Windows-Release veröffentlicht ist, lade unter [GitHub Releases](htt
 
 ### Updates
 
-Das Startfenster prüft beim Öffnen die neueste veröffentlichte stabile GitHub-Version; alternativ „Nach Updates suchen“ anklicken. Für die Prüfung wird eine Netzwerkverbindung zu GitHub aufgebaut. Wenn eine neuere Version mit Installer und passender `.sha256`-Datei vorhanden ist, erscheint eine Nachfrage. Nur nach Zustimmung wird der Installer in `Downloads` geladen und per SHA-256 auf Übereinstimmung geprüft. Danach die laufende Anwendung beenden und den Installer **selbst** starten. Es werden keine Updates automatisch ausgeführt. Die Prüfsumme schützt vor beschädigten Downloads, ersetzt aber keine digitale Signatur und schützt nicht vor einem kompromittierten Release-Konto. Git-Commits allein sind keine Updates: Es muss ein GitHub Release veröffentlicht werden.
+Wenn im aktiven Profil aktiviert, prüft das Startfenster beim Öffnen die neueste veröffentlichte stabile GitHub-Version; alternativ „Nach Updates suchen“ anklicken. Für die Prüfung wird eine Netzwerkverbindung zu GitHub aufgebaut. Wenn eine neuere Version mit Installer und passender `.sha256`-Datei vorhanden ist, erscheint eine Nachfrage. Nur nach Zustimmung wird der Installer in `Downloads` geladen und per SHA-256 auf Übereinstimmung geprüft. Danach die laufende Anwendung beenden und den Installer **selbst** starten. Es werden keine Updates automatisch ausgeführt. Die Prüfsumme schützt vor beschädigten Downloads, ersetzt aber keine digitale Signatur und schützt nicht vor einem kompromittierten Release-Konto. Git-Commits allein sind keine Updates: Es muss ein GitHub Release veröffentlicht werden.
 
 ### Aus dem Quellcode starten (Entwicklung)
 ```
@@ -118,7 +120,7 @@ run.bat --settings
 run.bat --profile Standard --training
 ```
 
-Im Einstellungsfenster können Profile angelegt, geladen und gespeichert werden. Dazu einen neuen Namen eintragen und speichern; mit „Profil laden“ werden vorhandene Werte geladen. Kamera, Empfindlichkeit, Totzone, Screenshot-Optionen, Startmodus, Töne und Diagnoseanzeige sind pro Profil einstellbar. Jeder erkannten Geste kann eine bestehende Aktion zugeordnet werden; `KEINE` deaktiviert sie. Einstellungen werden lokal in `%USERPROFILE%\.gesture_mouse\settings.json` gespeichert. Eine ungültige Datei wird nicht automatisch überschrieben. Das Einstellungsfenster unterstützt Deutsch und Englisch; die Sprachauswahl gilt nach erneutem Öffnen. Ältere Teile der Anwendung sind noch nicht vollständig übersetzt.
+Im Einstellungsfenster können Profile angelegt, geladen und gespeichert werden. Dazu einen neuen Namen eintragen und speichern; mit „Profil laden“ werden vorhandene Werte geladen. Kamera, Empfindlichkeit, Totzone, Screenshot-Optionen, Startmodus, Töne und Diagnoseanzeige sind pro Profil einstellbar. Jeder erkannten Geste kann eine bestehende Aktion zugeordnet werden; „Keine“ deaktiviert sie. Bevorzugte Hand, umgekehrte Scrollrichtung und automatische Updateprüfung sind pro Profil einstellbar. Bei spezifischer Handwahl werden unerkannte Hände aus Sicherheitsgründen ignoriert. Die Erkennung verfolgt nur eine Hand gleichzeitig; wird die andere gewählt, nimm sie aus dem Bild. Mit Profil-Export und -Import lassen sich Einstellungen als JSON sichern bzw. nach Bestätigung ersetzen; persönliche Gestenbeispiele sind nicht enthalten. Die Kalibrierung kann im Einstellungsfenster zurückgesetzt werden. Einstellungen werden lokal in `%USERPROFILE%\.gesture_mouse\settings.json` gespeichert. Eine ungültige Datei wird nicht automatisch überschrieben. Die Sprachauswahl gilt nach erneutem Öffnen der Oberfläche.
 
 Im **Trainingsmodus** erkennt und zeigt das Programm Gesten, sendet aber keine Maus- oder Tastatureingaben und erstellt keine Screenshots. Die Anzeige zeigt erkannte Geste, zugeordnete Aktion und die Anzahl übereinstimmender Frames (kein KI-Konfidenzwert). Mit `T` im Kamerafenster zwischen Training und Livebetrieb wechseln. Der Wechsel zurück aktiviert echte Eingaben; vorher Umgebung prüfen.
 
@@ -146,7 +148,7 @@ Nur mit dieser Option wird das Mikrofon aktiviert. Die Erkennung läuft mit dem 
 
 ## ⚙️ Konfiguration
 
-Oben in `gesture_mouse.py` findest du alle Einstellungen:
+Im Einstellungsfenster lassen sich die wichtigsten Werte pro Profil ändern. Zusätzliche technische Standardwerte stehen oben in `gesture_mouse.py`; gespeicherte Profile können diese überschreiben:
 
 ```python
 SENSITIVITY     = 0.39   # Glättung (kleiner = langsamer, Bildschirm bleibt vollständig erreichbar)
@@ -199,7 +201,7 @@ Auf Windows 10/11 mit Python 3.11 und Inno Setup 6:
 ```bat
 python -m pip install -r requirements.txt -r requirements-voice.txt "pyinstaller>=6.10,<7"
 pyinstaller --noconfirm packaging/GestureMouse.spec
-"%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" /DAppVersion=3.0.0 /DReleaseTag=v3.0.0 packaging\installer.iss
+"%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" /DAppVersion=3.1.0 /DReleaseTag=v3.1.0 packaging\installer.iss
 ```
 
 Der Workflow **Windows installer** baut auf GitHub Actions das Programm und stellt den Installer samt SHA-256 als Workflow-Artefakt bereit. Nach Merge in den Standardbranch kann er manuell gestartet werden. Für ein veröffentlichtes Update muss die Version in `version.py` erhöht und ein passender Tag `vX.Y.Z` auf den Release-Commit gesetzt werden. Der Tag-Workflow erstellt anschließend ein GitHub Release mit Installer und Prüfsumme. Ein Branch-Push oder PR alleine veröffentlicht keinen Installer. Vor einer Veröffentlichung Installer, Deinstallation, bestehende Profile, Kamera, optionale Sprachfunktion und Update von einer älteren Version unter Windows manuell testen.

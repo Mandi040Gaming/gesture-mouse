@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased / Noch nicht veröffentlicht (3.1.0)
+- EN: English/German launcher, camera selector, controls, installer and documentation. New profile backup/restore, hand preference, reverse scrolling, calibration reset, optional update checks, and quick-access training and screenshots.
+- DE: Englischer/deutscher Launcher, Kameraauswahl, Steuerung, Installer und Dokumentation. Neue Profil-Sicherung, Handwahl, umgekehrtes Scrollen, Kalibrierungs-Reset, optionale Updatesuche sowie Schnellzugriff auf Training und Screenshots.
+
+
 All notable changes to Gesture Mouse Controller are documented here.
 
 ---

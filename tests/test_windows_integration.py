@@ -98,5 +98,38 @@ class ApplicationTests(unittest.TestCase):
         for name in ('mouseDown', 'mouseUp', 'moveTo', 'click', 'hotkey', 'screenshot'):
             getattr(io, name).assert_not_called()
 
+    def test_preferred_hand_rejects_other_and_unknown_hands(self):
+        app = self.app
+        for category in ('Right', None):
+            with self.subTest(category=category):
+                cap, cv, io = MagicMock(), MagicMock(), MagicMock()
+                cap.isOpened.return_value = True
+                cap.read.return_value = (True, MagicMock())
+                cap.get.return_value = 640
+                cv.VideoCapture.return_value = cap
+                result = SimpleNamespace(
+                    hand_landmarks=[[SimpleNamespace(x=.5, y=.5) for _ in range(21)]],
+                    handedness=[[SimpleNamespace(category_name=category)]] if category else [])
+                detector = MagicMock()
+                detector.detect.side_effect = [result] * app.GESTURE_FRAMES + [RuntimeError('end')]
+                landmarker = MagicMock()
+                landmarker.create_from_options.return_value.__enter__.return_value = detector
+                drawing = ['draw_hand_zone', 'draw_no_hand', 'draw_trail', 'draw_click_flash',
+                           'draw_screenshot_overlay', 'draw_zoom_indicator', 'draw_badge',
+                           'draw_status_bar', 'draw_skeleton']
+                with patch.object(app, 'cv2', cv), patch.object(app, 'pyautogui', io), \
+                     patch.object(app, 'HAS_GUI', True), patch.object(app, 'HAS_KB', False), \
+                     patch.object(app, 'make_controls_window', return_value=(None, None)), \
+                     patch.object(app, 'HandLandmarker', landmarker), \
+                     patch.object(app, 'HandLandmarkerOptions'), patch.object(app, 'BaseOptions'), \
+                     patch.object(app, 'classify_gesture', return_value='FAUST') as classify, \
+                     patch.object(app.mp, 'Image'), \
+                     patch.multiple(app, **{name: MagicMock() for name in drawing}):
+                    with self.assertRaisesRegex(RuntimeError, 'end'):
+                        app.run(0, preferred_hand='left')
+                classify.assert_not_called()
+                io.mouseDown.assert_not_called()
+                io.moveTo.assert_not_called()
+
 if __name__ == '__main__':
     unittest.main()

@@ -1,5 +1,7 @@
 # Gesten-Referenz
 
+**Deutsch** | [English](GESTURES.en.md)
+
 Detaillierte Anleitung zu allen unterstützten Handgesten. Im Nur-Zeiger-Modus (Taste `M` im Kamerafenster oder Startoption `--pointer-only`) ist nur die Zeigefinger-Bewegung aktiv.
 
 ---

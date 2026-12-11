@@ -61,10 +61,12 @@ class GestureLatch:
         return True
 
 
-def scroll_steps(delta, speed, limit=5):
+def scroll_steps(delta, speed, limit=5, reverse=False):
     """Convert vertical motion to a bounded number of wheel notches."""
     if abs(delta) <= 0.002:
         return 0
+    if reverse:
+        delta = -delta
     return int(math.copysign(min(limit, max(1, round(speed * abs(delta) / 0.1))), -delta))
 
 
@@ -80,3 +82,12 @@ def suggest_calibration(samples):
     if bounds[1] - bounds[0] < .1 or bounds[3] - bounds[2] < .1:
         raise ValueError('Move the index finger across a wider area')
     return bounds
+
+
+def hand_matches(handedness, preferred):
+    """Do not act on an unknown hand when a specific hand is selected."""
+    if preferred == 'any':
+        return True
+    if preferred not in ('left', 'right'):
+        return False
+    return isinstance(handedness, str) and handedness.lower() == preferred

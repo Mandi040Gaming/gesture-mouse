@@ -14,7 +14,7 @@ DEFAULT_PROFILE = {
     'language': 'de', 'camera': None, 'sensitivity': 0.39, 'dead_zone': 0.015,
     'screenshot_hold': 3.0, 'screenshot_dir': '', 'start_paused': False,
     'pointer_only': False, 'training': False, 'sound': False, 'visual_feedback': True,
-    'bounds': None, 'mapping': {gesture: gesture for gesture in GESTURES},
+    'bounds': None, 'hand': 'any', 'reverse_scroll': False, 'auto_update': True, 'mapping': {gesture: gesture for gesture in GESTURES},
 }
 
 
@@ -32,6 +32,8 @@ def validate_profile(profile):
     result.update(profile)
     if result['language'] not in ('de', 'en'):
         raise ValueError('language: de/en')
+    if result['hand'] not in ('any', 'left', 'right'):
+        raise ValueError('hand: any/left/right')
     camera = result['camera']
     if camera is not None and (type(camera) is not int or camera < 0):
         raise ValueError('camera: null or non-negative integer')
@@ -39,7 +41,7 @@ def validate_profile(profile):
         value = result[key]
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not low <= value <= high:
             raise ValueError(f'{key}: {low}..{high}')
-    for key in ('start_paused', 'pointer_only', 'training', 'sound', 'visual_feedback'):
+    for key in ('start_paused', 'pointer_only', 'training', 'sound', 'visual_feedback', 'reverse_scroll', 'auto_update'):
         if type(result[key]) is not bool:
             raise ValueError(f'{key}: true/false')
     if not isinstance(result['screenshot_dir'], str):

@@ -30,7 +30,10 @@ import sys, urllib.request, threading, time, math, collections, datetime, uuid
 from pathlib import Path
 from app_options import parse_options, DEFAULT_SCREENSHOTS
 from settings import load_store, save_store, GESTURES
-from gesture_core import suggest_calibration
+from gesture_core import suggest_calibration, hand_matches
+from i18n import tr, gesture_label, gesture_name
+from version import __version__
+UI_LANGUAGE = "de"
 from model_manager import ensure_model as download_model
 from gesture_core import AdaptiveMouse, should_release_drag, allowed_gesture, GestureLatch, scroll_steps
 
@@ -106,8 +109,8 @@ HAND_CONNECTIONS = [
 # ═══════════════════════════════════════════════════════════════
 #  MODELL
 # ═══════════════════════════════════════════════════════════════
-def ensure_model(cb=None):
-    return download_model(MODEL_PATH, MODEL_URL, cb)
+def ensure_model(cb=None, language="de"):
+    return download_model(MODEL_PATH, MODEL_URL, cb, language)
 
 # ═══════════════════════════════════════════════════════════════
 #  KAMERA-AUSWAHL GUI
@@ -127,10 +130,11 @@ def find_cameras(max_test=8):
         cap.release()
     return found
 
-def camera_selector_gui():
+def camera_selector_gui(language="de"):
+    translate = lambda key, **kw: tr(language, key, **kw)
     selected = [None]
     root = tk.Tk()
-    root.title("Gesture Mouse v3.0")
+    root.title(f"Gesture Mouse v{__version__}")
     root.resizable(False, False)
     root.configure(bg="#07070f")
     w, h = 520, 450
@@ -163,17 +167,17 @@ def camera_selector_gui():
         t  = i/w
         r,g,b = int(10+25*t), int(5+15*t), int(40+80*t)
         cnv.create_line(i,0,i,64, fill=f"#{r:02x}{g:02x}{b:02x}")
-    cnv.create_text(w//2,32, text="🖱  GESTURE MOUSE  v3.0",
+    cnv.create_text(w//2,32, text=f"🖱  GESTURE MOUSE  v{__version__}",
                     fill="#88bbff", font=("Segoe UI",15,"bold"))
 
-    ttk.Label(root, text="Kamera-Maussteuerung via Handgesten  |  Erweiterter Erkennungsbereich",
+    ttk.Label(root, text=translate("camera_intro"),
               style="S.TLabel").pack(pady=(3,2))
     tk.Frame(root, height=1, bg="#1a1a33").pack(fill="x", padx=20, pady=6)
 
     # Hotkey-Leiste
     hkf = tk.Frame(root, bg="#0c0c20")
     hkf.pack(fill="x", padx=20)
-    for key, desc, col in [("F8","Overlay","#4466cc"),("F9","Pause","#44aa66"),("F10","Beenden","#cc4444")]:
+    for key, desc, col in [("F8","Overlay","#4466cc"),("F9","Pause","#44aa66"),("F10",translate("exit"),"#cc4444")]:
         f = tk.Frame(hkf, bg="#0c0c20")
         f.pack(side="left", expand=True, padx=4, pady=5)
         tk.Label(f, text=f" {key} ", bg=col, fg="#ffffff",
@@ -183,7 +187,7 @@ def camera_selector_gui():
 
     tk.Frame(root, height=1, bg="#1a1a33").pack(fill="x", padx=20, pady=6)
 
-    status_var = tk.StringVar(value="Initialisiere...")
+    status_var = tk.StringVar(value=translate("initializing"))
     status_lbl = ttk.Label(root, textvariable=status_var, style="S.TLabel")
     status_lbl.pack()
 
@@ -193,22 +197,22 @@ def camera_selector_gui():
 
     def do_init():
         def upd(t): root.after(0, lambda: status_var.set(t))
-        if not ensure_model(upd):
-            root.after(0, lambda: messagebox.showerror("Fehler",
-                "Modell-Download fehlgeschlagen!\nBitte manuell herunterladen:\n"+MODEL_URL))
+        if not ensure_model(upd, language):
+            root.after(0, lambda: messagebox.showerror(translate("error"),
+                translate("model_failed")+MODEL_URL))
             return
-        upd("Suche Kameras...")
+        upd(translate("search_cameras"))
         cams = find_cameras()
         def fill():
             if cams:
-                status_var.set(f"Bereit  ·  {len(cams)} Kamera(s) gefunden  ·  Modell OK")
+                status_var.set(translate("camera_ready", count=len(cams)))
                 for (idx, cw, ch) in cams:
                     ttk.Radiobutton(radio_frame,
-                        text=f"  Kamera {idx}   ({cw}×{ch})",
+                        text=f"  {translate('camera')} {idx}   ({cw}×{ch})",
                         variable=cam_var, value=idx).pack(anchor="w", pady=2)
                 cam_var.set(cams[0][0])
             else:
-                status_var.set("❌  Keine Kamera gefunden")
+                status_var.set("❌  " + translate("no_camera"))
         root.after(0, fill)
     threading.Thread(target=do_init, daemon=True).start()
 
@@ -216,13 +220,13 @@ def camera_selector_gui():
     btn.pack(pady=16)
     def on_start():
         if cam_var.get()==-1:
-            messagebox.showinfo("Warten","Bitte kurz warten..."); return
+            messagebox.showinfo(translate("wait"),translate("please_wait")); return
         if not os.path.exists(MODEL_PATH):
-            messagebox.showerror("Fehler","Modell fehlt."); return
+            messagebox.showerror(translate("error"),translate("model_missing")); return
         selected[0]=cam_var.get(); root.destroy()
     def on_cancel(): root.destroy()
-    ttk.Button(btn, text="▶  Starten",   command=on_start,  style="Go.TButton").grid(row=0,column=0,padx=8)
-    ttk.Button(btn, text="✖  Abbrechen", command=on_cancel, style="No.TButton").grid(row=0,column=1,padx=8)
+    ttk.Button(btn, text="▶  " + translate("start"),   command=on_start,  style="Go.TButton").grid(row=0,column=0,padx=8)
+    ttk.Button(btn, text="✖  " + translate("cancel"), command=on_cancel, style="No.TButton").grid(row=0,column=1,padx=8)
     root.protocol("WM_DELETE_WINDOW", on_cancel)
     root.mainloop()
     return selected[0]
@@ -379,7 +383,7 @@ def perform_mouse_wiggle(cancel=None):
             ow.configure(bg="#1a0a00")
             sz = 160
             ow.geometry(f"{sz}x44+{max(0,cx0-sz//2)}+{max(0,cy0-60)}")
-            lbl = _tk.Label(ow, text="🔍  MAUS GEFUNDEN!",
+            lbl = _tk.Label(ow, text="🔍  " + tr(UI_LANGUAGE, "find_mouse"),
                             bg="#1a0a00", fg="#ffc832",
                             font=("Segoe UI", 11, "bold"))
             lbl.pack(expand=True, fill="both")
@@ -461,8 +465,8 @@ def ar(frame, x1, y1, x2, y2, color=(0,0,0), a=0.78):
 
 def draw_badge(frame, gesture, drag, paused, ss_pct):
     c = COLORS.get(gesture,(100,100,100))
-    l = LABELS.get(gesture,"?")
-    if paused: l, c = "PAUSIERT", (180,180,50)
+    l = gesture_label(UI_LANGUAGE, gesture)
+    if paused: l, c = tr(UI_LANGUAGE, "paused"), (180,180,50)
     ar(frame, 6,6, 270,58,(5,5,15))
     cv2.rectangle(frame,(6,6),(270,58),c,2)
     cv2.putText(frame,l,(14,39),FONT,0.80,c,2,cv2.LINE_AA)
@@ -540,7 +544,7 @@ def draw_no_hand(frame, n, fw, fh):
     cv2.rectangle(ov,(0,0),(fw,fh),(15,8,35),-1)
     cv2.addWeighted(ov,a,frame,1-a,0,frame)
     if n>25:
-        cv2.putText(frame,"Keine Hand erkannt",
+        cv2.putText(frame,tr(UI_LANGUAGE, "no_hand"),
                     (fw//2-130,fh//2),FONT,0.95,(70,70,150),2,cv2.LINE_AA)
 
 def draw_screenshot_overlay(frame, pct, fw, fh):
@@ -584,7 +588,7 @@ def draw_status_bar(frame, mx, my, drag, fps, paused, cam, fw, fh):
     cv2.putText(frame,base,(6,fh-6),FONT,0.40,(105,105,135),1,cv2.LINE_AA)
     offset = int(len(base)*5.1)
     cv2.putText(frame,f"FPS:{fps:.0f}",(6+offset,fh-6),FONT,0.40,col_fps,1,cv2.LINE_AA)
-    rest = "   |  F8=Overlay  F9=Pause  F10=Beenden"
+    rest = "   |  F8=Overlay  F9=Pause  F10=" + tr(UI_LANGUAGE, "exit")
     cv2.putText(frame,rest,(6+offset+60,fh-6),FONT,0.40,(80,80,110),1,cv2.LINE_AA)
 
 
@@ -593,9 +597,11 @@ class ControlsSignal(QObject):
 
 class ControlsWindow(QWidget):
     """Separates, angepinntes Steuerungs-Fenster."""
-    def __init__(self):
+    def __init__(self, language='de', mapping=None):
         super().__init__()
-        self.setWindowTitle("Gesture Mouse – Steuerung")
+        self.language = language
+        self.mapping = mapping or {}
+        self.setWindowTitle("Gesture Mouse – " + tr(language, 'control'))
         self.setWindowFlags(
             Qt.FramelessWindowHint |
             Qt.WindowStaysOnTopHint |
@@ -630,7 +636,7 @@ class ControlsWindow(QWidget):
         outer.addWidget(card)
 
         # Titel
-        title = QLabel("🖱  GESTURE MOUSE  v3.0")
+        title = QLabel(f"🖱  GESTURE MOUSE  v{__version__}")
         title.setFont(QFont("Segoe UI", 10, QFont.Bold))
         title.setStyleSheet("color: #5599ff; padding-bottom: 4px;")
         layout.addWidget(title)
@@ -638,10 +644,10 @@ class ControlsWindow(QWidget):
         self._add_sep(layout)
 
         # Status-Zeile
-        self.lbl_gesture = QLabel("Geste: –")
+        self.lbl_gesture = QLabel(tr(self.language, "gesture") + ": –")
         self.lbl_gesture.setFont(QFont("Consolas", 10, QFont.Bold))
-        self.lbl_pos     = QLabel("Maus: (–, –)")
-        self.lbl_status  = QLabel("Status: Warte auf Hand...")
+        self.lbl_pos     = QLabel(tr(self.language, "mouse") + ": (–, –)")
+        self.lbl_status  = QLabel(tr(self.language, "no_hand"))
         self.lbl_wiggle  = QLabel("")
         self.lbl_wiggle.setStyleSheet(
             "color:#ffc832; font-weight:bold; font-size:10pt; "
@@ -656,45 +662,30 @@ class ControlsWindow(QWidget):
         self._add_sep(layout)
 
         # Gesten-Tabelle
-        hdr = QLabel("STEUERUNG")
+        hdr = QLabel(tr(self.language, "control").upper())
         hdr.setStyleSheet("color:#444488; font-size:8pt; font-weight:bold; padding-top:2px;")
         layout.addWidget(hdr)
 
         self._rows = []
-        CTRL = [
-            ("Zeigefinger",        "Maus bewegen",         "#00ff78"),
-            ("Zeige + Mittel",     "Linksklick",           "#00c8ff"),
-            ("OK-Geste",           "Doppelklick",          "#ff64c8"),
-            ("Daumen + Pinky",     "Rechtsklick",          "#ffa028"),
-            ("Faust",              "Drag & Drop",          "#5050ff"),
-            ("Offene Hand",        "Scrollen (vel.)",      "#ffdc00"),
-            ("3 Finger (3s)",      "Screenshot",           "#00e6e6"),
-            ("4 Finger",           "Zoom In/Out",          "#c850ff"),
-            ("Mittelfinger",       "Alt+Tab",              "#ff6464"),
-            ("Daumen+Zeige+Pinky", "Maus-Wiggle",          "#ffc832"),
-            ("Daumen+Zeige+Mittel","Ctrl+C  Kopieren",     "#00b4ff"),
-            ("Daumen+Ring+Pinky",  "Ctrl+V  Einfügen",     "#50ffb4"),
-            ("Daumen+Zeige (weit)","Ctrl+Z  Rückgängig",   "#ff7838"),
-            ("Daumen+M+R+Pinky",   "Ctrl+S  Speichern",    "#64ff64"),
-        ]
-        for geste, aktion, col in CTRL:
+        palette = ["#00ff78", "#00c8ff", "#ff64c8", "#ffa028", "#5050ff", "#ffdc00", "#00e6e6", "#c850ff", "#ff6464", "#ffc832", "#00b4ff", "#50ffb4", "#ff7838", "#64ff64"]
+        for key, col in zip(GESTURES, palette):
             row = QHBoxLayout()
             row.setSpacing(4)
-            g_lbl = QLabel(geste)
+            g_lbl = QLabel(gesture_name(self.language, key))
             g_lbl.setFixedWidth(165)
             g_lbl.setStyleSheet(f"color:{col}; font-size:8pt;")
-            a_lbl = QLabel(f"▸  {aktion}")
+            a_lbl = QLabel("▸  " + gesture_label(self.language, self.mapping.get(key, key)))
             a_lbl.setStyleSheet("color:#aaaacc; font-size:8pt;")
             row.addWidget(g_lbl)
             row.addWidget(a_lbl)
             layout.addLayout(row)
-            self._rows.append((g_lbl, a_lbl, geste, col))
+            self._rows.append((g_lbl, a_lbl, self.mapping.get(key, key), col))
 
         self._add_sep(layout)
 
         # Hotkeys
         hk_row = QHBoxLayout()
-        for key, col, tip in [("F8","#5566cc","Overlay"), ("F9","#44aa55","Pause"), ("F10","#cc4444","Beenden")]:
+        for key, col, tip in [("F8","#5566cc","Overlay"), ("F9","#44aa55","Pause"), ("F10","#cc4444",tr(self.language, "exit"))]:
             lbl = QLabel(f" {key} ")
             lbl.setStyleSheet(f"background:{col}; color:#fff; font-weight:bold; "
                                "border-radius:3px; padding:1px 4px; font-size:8pt;")
@@ -728,32 +719,25 @@ class ControlsWindow(QWidget):
             "SUCHE":"#ffc832","KEINE":"#444466","UNBEKANNT":"#666688",
         }
         col   = GESTURE_COLORS.get(gesture, "#888888")
-        label = GESTURE_LABELS.get(gesture, gesture)
+        label = gesture_label(self.language, gesture)
         drag_str = "  🔵 DRAG" if drag else ""
-        pause_str = "  ⏸ PAUSIERT" if paused else ""
-        self.lbl_gesture.setText(f"<b>Geste:</b> <span style='color:{col}'>{label}</span>{drag_str}{pause_str}")
-        self.lbl_pos.setText(f"<b>Maus:</b> ({mx}, {my})")
+        pause_str = "  ⏸ " + tr(self.language, "paused") if paused else ""
+        self.lbl_gesture.setText(f"<b>{tr(self.language, 'gesture')}:</b> <span style='color:{col}'>{label}</span>{drag_str}{pause_str}")
+        self.lbl_pos.setText(f"<b>{tr(self.language, 'mouse')}:</b> ({mx}, {my})")
         if hand_visible:
-            self.lbl_status.setText("<span style='color:#44cc44'>● Hand erkannt</span>")
+            self.lbl_status.setText("<span style='color:#44cc44'>● " + tr(self.language, "hand_detected") + "</span>")
         else:
-            self.lbl_status.setText("<span style='color:#884444'>● Keine Hand</span>")
+            self.lbl_status.setText("<span style='color:#884444'>● " + tr(self.language, "no_hand") + "</span>")
         # Wiggle-Indikator im Qt-Fenster anzeigen
         if wiggle:
-            self.lbl_wiggle.setText("🔍  MAUS-WIGGLE  –  Maus suchen!")
+            self.lbl_wiggle.setText("🔍  " + tr(self.language, "find_mouse"))
             self.lbl_wiggle.show()
         else:
             self.lbl_wiggle.hide()
 
         # Aktive Geste in der Tabelle hervorheben
         for g_lbl, a_lbl, geste_name, base_col in self._rows:
-            # Gesten-Name → KEY mapping
-            KEY_MAP = {
-                "Zeigefinger":"ZEIGE","Zeige + Mittel":"ZWEI","OK-Geste":"OK",
-                "Daumen + Pinky":"SHAKA","Faust":"FAUST","Offene Hand":"OFFEN",
-                "3 Finger (3s)":"DREI","4 Finger":"VIER","Mittelfinger":"MITTEL",
-                "Daumen+Zeige+Pinky":"SUCHE",
-            }
-            key = KEY_MAP.get(geste_name, "")
+            key = geste_name
             if key == gesture:
                 g_lbl.setStyleSheet(f"color:{base_col}; font-size:8pt; font-weight:bold; "
                                      "background:rgba(255,255,255,15); border-radius:3px;")
@@ -773,13 +757,13 @@ class ControlsWindow(QWidget):
         self._drag_pos = None
 
 
-def make_controls_window():
+def make_controls_window(language="de", mapping=None):
     """Erstellt Qt-App + Steuerungs-Fenster (muss im Haupt-Thread laufen)."""
     if not HAS_QT:
         return None, None
     import sys as _sys
     app = QApplication.instance() or QApplication(_sys.argv)
-    win = ControlsWindow()
+    win = ControlsWindow(language, mapping)
     win.show()
     return app, win
 
@@ -801,7 +785,7 @@ def take_screenshot(directory=DEFAULT_SCREENSHOTS):
         print(f"  Screenshot: {path}")
         return path
     except (OSError, ValueError) as exc:
-        print(f"Screenshot konnte nicht gespeichert werden: {exc}", file=sys.stderr)
+        print(tr(UI_LANGUAGE, "download_error", error=exc), file=sys.stderr)
         return None
 
 # ═══════════════════════════════════════════════════════════════
@@ -831,12 +815,15 @@ def run(camera_index, *, start_paused=False, pointer_only=False,
         sensitivity=SENSITIVITY, screenshot_hold=SCREENSHOT_HOLD,
         screenshot_dir=DEFAULT_SCREENSHOTS, dead_zone=DEAD_ZONE, bounds=None,
         mapping=None, training=False, sound=False, visual_feedback=True,
-        language='de', on_calibrated=None, voice_model=None, personal_model=None):
+        language='de', on_calibrated=None, voice_model=None, personal_model=None,
+        preferred_hand='any', reverse_scroll=False):
+    global UI_LANGUAGE
+    UI_LANGUAGE = language
     be  = cv2.CAP_DSHOW if sys.platform=="win32" else cv2.CAP_ANY
     cap = cv2.VideoCapture(camera_index, be)
     if not cap.isOpened():
         cap.release()
-        raise RuntimeError(f"Kamera {camera_index} nicht gefunden!")
+        raise RuntimeError(tr(language, "camera_not_found", index=camera_index))
 
     voice = None
     qt_app = ctrl_win = None
@@ -853,7 +840,7 @@ def run(camera_index, *, start_paused=False, pointer_only=False,
         cap.set(cv2.CAP_PROP_BUFFERSIZE,   1)
         fw = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
         fh = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-        print(f"Kamera {camera_index}: {fw}×{fh}  –  Gesture Mouse v3.0 läuft")
+        print(tr(language, "camera_started", index=camera_index, width=fw, height=fh))
         print("  F8=Overlay  F9=Pause  F10=Beenden")
 
         # MediaPipe initialisieren
@@ -867,7 +854,7 @@ def run(camera_index, *, start_paused=False, pointer_only=False,
         )
 
         # ── Steuerungs-Fenster (PyQt5, always-on-top) ──────────────
-        qt_app, ctrl_win = make_controls_window()
+        qt_app, ctrl_win = make_controls_window(language, mapping)
 
         mouse           = AdaptiveMouse(SCR_W, SCR_H, CAM_MARGIN, dead_zone, sensitivity, bounds=bounds)
         drag_active     = False
@@ -920,10 +907,10 @@ def run(camera_index, *, start_paused=False, pointer_only=False,
                 for handle in hotkey_handles:
                     keyboard.remove_hotkey(handle)
                 hotkey_handles.clear()
-                print(f"Globale Hotkeys nicht verfügbar: {exc}. Im Kamerafenster P/Q/Esc verwenden.", file=sys.stderr)
+                print(tr(language, "hotkey_failed", error=exc), file=sys.stderr)
 
         # Fenster erstellen & immer im Vordergrund (Windows always-on-top)
-        WIN_NAME = "Gesture Mouse v3.0"
+        WIN_NAME = f"Gesture Mouse v{__version__}"
         cv2.namedWindow(WIN_NAME, cv2.WINDOW_NORMAL)
         cv2.resizeWindow(WIN_NAME, fw, fh)
 
@@ -996,7 +983,9 @@ def run(camera_index, *, start_paused=False, pointer_only=False,
                     mp_img = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
                     result = det.detect(mp_img)
 
-                    if result.hand_landmarks:
+                    handedness = getattr(result, 'handedness', None)
+                    detected_hand = handedness[0][0].category_name if handedness and handedness[0] else None
+                    if result.hand_landmarks and hand_matches(detected_hand, preferred_hand):
                         no_hand_frames = 0
                         raw_gesture = classify_gesture(result)
                         personal_suggestion = None
@@ -1074,7 +1063,7 @@ def run(camera_index, *, start_paused=False, pointer_only=False,
                                 d = iy - prev_y
                                 if abs(d) > 0.002 and output_enabled:
                                     # Cap sudden landmark jumps to avoid runaway scrolling.
-                                    pyautogui.scroll(scroll_steps(d, SCROLL_SPEED))
+                                    pyautogui.scroll(scroll_steps(d, SCROLL_SPEED, reverse=reverse_scroll))
                             prev_y = iy
 
                         # ── DREI: Screenshot (3s halten) ─────────────
@@ -1171,18 +1160,18 @@ def run(camera_index, *, start_paused=False, pointer_only=False,
                 draw_zoom_indicator(frame, zoom_level[0], fw, fh)
                 draw_badge(frame, last_gesture, drag_active, paused[0], ss_pct)
                 mode_label = ("TRAINING [T]" if training else
-                              ("POINTER ONLY [M]" if pointer_only else "ALL GESTURES [M]"))
+                              (tr(language, "pointer_only") if pointer_only else tr(language, "all_gestures")))
                 if visual_feedback:
-                    diagnostic = f"{raw_gesture} -> {last_gesture}  {stability_count}/{GESTURE_FRAMES}"
+                    diagnostic = f"{gesture_name(language, raw_gesture)} -> {gesture_label(language, last_gesture)}  {stability_count}/{GESTURE_FRAMES}"
                     cv2.putText(frame, diagnostic, (8, max(100, fh-60)), FONT, 0.5,
                                 (255, 255, 255), 1, cv2.LINE_AA)
                 if training and personal_model is not None:
-                    hint = f"LEARN [L] SAVE [J] N={len(personal_samples)} AI={personal_suggestion or '-'}"
+                    hint = f"{tr(language, 'sample_help')} N={len(personal_samples)} AI={gesture_label(language, personal_suggestion) if personal_suggestion else '-'}"
                     cv2.putText(frame, hint, (8, max(140, fh-108)), FONT, 0.5, (255,255,255), 1, cv2.LINE_AA)
                 if calibration_samples is not None:
-                    cv2.putText(frame, f"CALIBRATING {len(calibration_samples)} [K]", (8, max(120, fh-84)), FONT, 0.55, (0,220,255), 2, cv2.LINE_AA)
+                    cv2.putText(frame, f"{tr(language, 'calibrating')} {len(calibration_samples)} [K]", (8, max(120, fh-84)), FONT, 0.55, (0,220,255), 2, cv2.LINE_AA)
                 elif calibration_proposal is not None:
-                    cv2.putText(frame, "APPLY [Y] / CANCEL [N]", (8, max(120, fh-84)), FONT, 0.55, (0,220,255), 2, cv2.LINE_AA)
+                    cv2.putText(frame, tr(language, "apply_cancel"), (8, max(120, fh-84)), FONT, 0.55, (0,220,255), 2, cv2.LINE_AA)
                 cv2.putText(frame, mode_label, (8, max(80, fh-36)), FONT, 0.55,
                             (0, 220, 255) if pointer_only else (130, 220, 130), 2, cv2.LINE_AA)
                 draw_status_bar(frame, mouse.sx, mouse.sy,
@@ -1194,7 +1183,10 @@ def run(camera_index, *, start_paused=False, pointer_only=False,
 
                 # Qt-Steuerungs-Fenster aktualisieren
                 if ctrl_win is not None:
-                    hand_vis = bool(result.hand_landmarks)
+                    hand_vis = bool(result.hand_landmarks) and hand_matches(
+                        getattr(result.handedness[0][0], 'category_name', None)
+                        if getattr(result, 'handedness', None) and result.handedness[0] else None,
+                        preferred_hand)
                     ctrl_win.update_state(
                         last_gesture, drag_active, paused[0],
                         mouse.sx, mouse.sy, hand_vis, wiggle_active)
@@ -1230,29 +1222,29 @@ def run(camera_index, *, start_paused=False, pointer_only=False,
                     if result.hand_landmarks and raw_gesture in GESTURES and stability_count == GESTURE_FRAMES and len(personal_samples) < MAX_SAMPLES:
                         try:
                             personal_samples.append({'label': raw_gesture, 'features': features(result.hand_landmarks[0])})
-                            print(f"Lokales Beispiel gesammelt: {raw_gesture} ({len(personal_samples)}). J speichert.")
+                            print(tr(language, "example_added", gesture=gesture_name(language, raw_gesture), count=len(personal_samples)))
                         except ValueError as exc:
-                            print(f"Beispiel ungueltig: {exc}", file=sys.stderr)
+                            print(tr(language, "example_invalid", error=exc), file=sys.stderr)
                     else:
                         print("Geste stabil zeigen / show a stable gesture first.")
                 elif key == ord('j') and training and personal_model is not None:
                     from personal_model import save_samples
                     try:
                         save_samples(personal_model, personal_samples)
-                        print(f"Lokale Gestenbeispiele gespeichert: {personal_model}")
+                        print(tr(language, "example_saved", path=personal_model))
                     except (OSError, ValueError) as exc:
-                        print(f"Speichern fehlgeschlagen: {exc}", file=sys.stderr)
+                        print(tr(language, "save_failed", error=exc), file=sys.stderr)
                 elif key == ord('k') and training:
                     if calibration_samples is None:
                         calibration_samples = []
                         calibration_proposal = None
-                        print("Kalibrierung: Zeigefinger im gewuenschten Bereich bewegen; K beendet.")
+                        print(tr(language, "calibration_start"))
                     else:
                         try:
                             calibration_proposal = suggest_calibration(calibration_samples)
-                            print(f"Vorschlag {calibration_proposal}: Y annehmen, N verwerfen.")
+                            print(tr(language, "calibration_proposal", bounds=calibration_proposal))
                         except ValueError as exc:
-                            print(f"Kalibrierung fehlgeschlagen: {exc}", file=sys.stderr)
+                            print(tr(language, "calibration_failed", error=exc), file=sys.stderr)
                         calibration_samples = None
                 elif key == ord('y') and training and calibration_proposal is not None:
                     mouse.bounds = calibration_proposal
@@ -1261,9 +1253,9 @@ def run(camera_index, *, start_paused=False, pointer_only=False,
                         try:
                             on_calibrated(calibration_proposal)
                         except (OSError, ValueError) as exc:
-                            print(f"Kalibrierung konnte nicht gespeichert werden: {exc}", file=sys.stderr)
+                            print(tr(language, "calibration_save_failed", error=exc), file=sys.stderr)
                     calibration_proposal = None
-                    print("Kalibrierung angewendet; weiterhin im Trainingsmodus.")
+                    print(tr(language, "calibration_applied"))
                 elif key == ord('n') and training:
                     calibration_samples = calibration_proposal = None
                 elif key == ord('m'):
@@ -1280,7 +1272,7 @@ def run(camera_index, *, start_paused=False, pointer_only=False,
                     last_gesture = "KEINE"
                     prev_y = prev_iy_zoom = None
                     ss_pct = 0.0
-                    print("Modus: " + ("Nur Zeiger" if pointer_only else "Alle Gesten"))
+                    print(tr(language, "pointer_only") if pointer_only else tr(language, "all_gestures"))
 
     finally:
         sys.stderr = original_stderr
@@ -1299,7 +1291,7 @@ def run(camera_index, *, start_paused=False, pointer_only=False,
             ctrl_win.close()
         if qt_app is not None:
             qt_app.processEvents()
-    print("Gesture Mouse beendet.")
+    print(tr(language, "program_ended"))
 
 # ═══════════════════════════════════════════════════════════════
 #  START
@@ -1329,12 +1321,12 @@ if __name__ == "__main__":
         sys.exit(1)
     cam = options.camera if options.camera is not None else profile['camera']
     if cam is not None:
-        if not ensure_model(print):
+        if not ensure_model(print, profile['language']):
             print("FEHLER – Modell fehlt.\n" + MODEL_URL); sys.exit(1)
     else:
-        cam = camera_selector_gui()
+        cam = camera_selector_gui(profile['language'])
     if cam is None:
-        print("Abgebrochen."); sys.exit(0)
+        print(tr(profile['language'], "cancelled")); sys.exit(0)
     def save_calibration(bounds):
         store['profiles'][store['active']]['bounds'] = bounds
         save_store(store)
@@ -1347,4 +1339,5 @@ if __name__ == "__main__":
         screenshot_dir=options.screenshot_dir or profile['screenshot_dir'] or DEFAULT_SCREENSHOTS,
         dead_zone=profile['dead_zone'], bounds=profile['bounds'], mapping=profile['mapping'],
         sound=profile['sound'], visual_feedback=profile['visual_feedback'], language=profile['language'],
-        on_calibrated=save_calibration, voice_model=options.voice_model, personal_model=options.personal_model)
+        on_calibrated=save_calibration, voice_model=options.voice_model, personal_model=options.personal_model,
+        preferred_hand=profile['hand'], reverse_scroll=profile['reverse_scroll'])
