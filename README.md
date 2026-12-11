@@ -2,7 +2,7 @@
 
 **Steuere deinen Mauszeiger mit Handgesten über die Kamera – kein Touchscreen, keine Maus nötig.**
 
-![Python](https://img.shields.io/badge/Python-3.9%2B-blue?logo=python)
+![Python](https://img.shields.io/badge/Python-3.10%2B-blue?logo=python)
 ![Platform](https://img.shields.io/badge/Platform-Windows-lightgrey?logo=windows)
 ![License](https://img.shields.io/badge/License-MIT-green)
 ![MediaPipe](https://img.shields.io/badge/MediaPipe-0.10.30%2B-orange)
@@ -53,6 +53,8 @@
 | `F9` | Pause / Fortsetzen |
 | `F10` | Beenden |
 
+**Sicherheit:** F9 pausiert und lässt eine gehaltene Maustaste los. F10 beendet das Programm. Im Kamerafenster funktionieren auch `P` (Pause) und `Q`/`Esc` (Beenden). Der PyAutoGUI-Notstopp ist aktiv: Maus in eine Bildschirmecke bewegen. Einzelaktionen wie Klick, Einfügen und Rückgängig lösen einmal pro Geste aus; zum Wiederholen die Geste wechseln.
+
 ---
 
 ## 🚀 Installation
@@ -61,19 +63,21 @@
 ```
 Doppelklick auf install_and_run.bat
 ```
-Installiert automatisch alle Abhängigkeiten und startet das Programm.
+Erstellt eine virtuelle Umgebung `.venv`, installiert die Abhängigkeiten und startet das Programm. Getestet werden Python 3.10 und 3.11 unter Windows in CI.
 
 ### Manuell
 ```bash
-pip install mediapipe opencv-python pyautogui numpy keyboard PyQt5
+python -m venv .venv
+.venv\Scripts\activate
+python -m pip install -r requirements.txt
 python gesture_mouse.py
 ```
 
 ### Voraussetzungen
-- **Python 3.9+** ([python.org](https://www.python.org/downloads/))
+- **Python 3.10+** ([python.org](https://www.python.org/downloads/))
 - **Windows 10/11** (64-bit)
 - **Webcam** (USB oder integriert)
-- Internetverbindung beim ersten Start (Modell-Download ~26 MB)
+- Internetverbindung beim ersten Start (Modell-Download). Das Modell wird neben dem Skript gespeichert; Screenshots ebenfalls. Beide können sensible bzw. große lokale Dateien sein.
 
 ---
 
@@ -82,10 +86,9 @@ python gesture_mouse.py
 Oben in `gesture_mouse.py` findest du alle Einstellungen:
 
 ```python
-SENSITIVITY     = 0.39   # Mausgeschwindigkeit (kleiner = langsamer)
+SENSITIVITY     = 0.39   # Glättung (kleiner = langsamer, Bildschirm bleibt vollständig erreichbar)
 DEAD_ZONE       = 0.015  # Zitter-Unterdrückung
 SCROLL_SPEED    = 35     # Scroll-Geschwindigkeit
-CLICK_COOLDOWN  = 0.38   # Sekunden zwischen Klicks
 FRAME_W         = 1280   # Kamera-Auflösung (Breite)
 FRAME_H         = 720    # Kamera-Auflösung (Höhe)
 CAM_MARGIN      = 0.04   # Erkennungsrand (kleiner = mehr Bereich)
@@ -104,6 +107,9 @@ Siehe [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) für häufige Probleme 
 ```
 GestureMouse/
 ├── gesture_mouse.py        # Hauptprogramm
+├── gesture_core.py         # Bewegungs- und Zustandslogik
+├── model_manager.py        # Sicherer Modell-Download
+├── tests/                  # Hardware-unabhängige Tests
 ├── install_and_run.bat     # Installer + Starter (Windows)
 ├── run.bat                 # Nur Starter
 ├── hand_landmarker.task    # MediaPipe Modell (auto-download)
@@ -113,18 +119,14 @@ GestureMouse/
 ├── docs/
 │   ├── TROUBLESHOOTING.md
 │   └── GESTURES.md
-└── .github/
-    ├── ISSUE_TEMPLATE/
-    │   ├── bug_report.md
-    │   └── feature_request.md
-    └── CONTRIBUTING.md
+└── .github/workflows/      # Automatisierte Tests
 ```
 
 ---
 
 ## 🤝 Beitragen
 
-Pull Requests sind willkommen! Bitte lies zuerst [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md).
+Pull Requests sind willkommen! Bitte lies zuerst [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
 

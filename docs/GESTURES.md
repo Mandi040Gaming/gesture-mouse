@@ -24,7 +24,7 @@ Das Programm nutzt **MediaPipe Hand Landmarker** – ein KI-Modell, das 21 Handp
 ### ✌️ Linksklick
 - **Tupel:** `(0,1,1,0,0)`
 - **So geht's:** Zeige- und Mittelfinger ausstrecken, Ring und Pinky eingeklappt, Daumen eingefaltet.
-- **Hinweis:** Klick-Cooldown von 0.38s verhindert Doppelklicks.
+- **Hinweis:** Ein Klick pro Geste; zum erneuten Klicken zuerst eine andere Geste zeigen.
 
 ---
 
@@ -73,7 +73,7 @@ Das Programm nutzt **MediaPipe Hand Landmarker** – ein KI-Modell, das 21 Handp
 ### 🔄 Alt+Tab (Fenster wechseln)
 - **Tupel:** `(0,0,1,0,0)` – nur Mittelfinger
 - **So geht's:** Nur den Mittelfinger ausstrecken.
-- **Hinweis:** 1 Sekunde Cooldown zwischen Auslösungen.
+- **Hinweis:** Einmal pro Geste; zum Wiederholen zuerst eine andere Geste zeigen.
 
 ---
 
@@ -124,6 +124,5 @@ Das Programm nutzt **MediaPipe Hand Landmarker** – ein KI-Modell, das 21 Handp
 ```python
 # gesture_mouse.py – Zeile ~87
 GESTURE_FRAMES  = 5      # Frames bis Geste stabil gilt (mehr = stabiler aber langsamer)
-CLICK_COOLDOWN  = 0.38   # Sekunden zwischen Klicks
 SCROLL_SPEED    = 35     # Basis-Scroll-Geschwindigkeit
 ```
