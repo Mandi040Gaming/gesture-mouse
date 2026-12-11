@@ -27,30 +27,24 @@ os.environ["GLOG_minloglevel"] = "3"
 os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"
 
 import sys, urllib.request, threading, time, math, collections, datetime
-import warnings
-warnings.filterwarnings("ignore")
-import logging
-logging.disable(logging.CRITICAL)
+from model_manager import ensure_model as download_model
+from gesture_core import AdaptiveMouse, should_release_drag, gesture_entered
 
 import cv2
 import numpy as np
 import tkinter as tk
 from tkinter import ttk, messagebox
 
-# ── stderr-Filter für MediaPipe-Meldungen ───────────────────────
-import io, contextlib
-class _NullIO(io.IOBase):
-    def write(self, *a): return 0
-    def flush(self): pass
 
 # ── pyautogui ───────────────────────────────────────────────────
 try:
     import pyautogui
-    pyautogui.FAILSAFE = False
+    pyautogui.FAILSAFE = True
     pyautogui.PAUSE    = 0
     SCR_W, SCR_H = pyautogui.size()
     HAS_GUI = True
-except Exception:
+except Exception as exc:
+    print(f"Maussteuerung nicht verfügbar: {exc}", file=sys.stderr)
     HAS_GUI = False
     SCR_W, SCR_H = 1920, 1080
 
@@ -58,25 +52,21 @@ except Exception:
 try:
     import keyboard
     HAS_KB = True
-except Exception:
+except Exception as exc:
+    print(f"Globale Hotkeys nicht verfügbar: {exc}", file=sys.stderr)
     HAS_KB = False
 
-# ── mediapipe (stderr unterdrücken) ─────────────────────────────
-_old_stderr = sys.stderr
-sys.stderr = _NullIO()
-try:
-    from mediapipe.tasks.python.vision import HandLandmarker, HandLandmarkerOptions, RunningMode
-    from mediapipe.tasks.python.core.base_options import BaseOptions
-    import mediapipe as mp
-finally:
-    sys.stderr = _old_stderr
+# ── MediaPipe Tasks API ─────────────────────────────────────────
+from mediapipe.tasks.python.vision import HandLandmarker, HandLandmarkerOptions, RunningMode
+from mediapipe.tasks.python.core.base_options import BaseOptions
+import mediapipe as mp
 
 # ═══════════════════════════════════════════════════════════════
 #  KONFIGURATION
 # ═══════════════════════════════════════════════════════════════
 MODEL_PATH  = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hand_landmarker.task")
 MODEL_URL   = ("https://storage.googleapis.com/mediapipe-models/"
-               "hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task")
+               "hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task")
 
 # Kamera – ERWEITERTER Erkennungsbereich
 FRAME_W     = 1280   # Höhere Auflösung → mehr Bereich
@@ -85,15 +75,9 @@ CAM_MARGIN  = 0.04   # 4% – fast kein Rand, maximaler Erkennungsbereich
 
 # Bewegungsfilter
 DEAD_ZONE       = 0.015  # größere Totzone = weniger Zittern
-SMOOTHING_FAST  = 0.25   # weniger aggressiv
-SMOOTHING_SLOW  = 0.08
-SPEED_THRESH    = 0.04
-ACCEL           = 1.3    # deutlich weniger Beschleunigung
 SENSITIVITY     = 0.39   # Haupthebel Mausgeschwindigkeit
-PREDICTION      = 0.0    # Vorhersage aus – war ein Verstärker
 
 # Gesten-Timing
-CLICK_COOLDOWN  = 0.38
 SCROLL_SPEED    = 35
 GESTURE_FRAMES  = 5
 SCREENSHOT_HOLD = 3.0
@@ -117,16 +101,7 @@ HAND_CONNECTIONS = [
 #  MODELL
 # ═══════════════════════════════════════════════════════════════
 def ensure_model(cb=None):
-    if os.path.exists(MODEL_PATH) and os.path.getsize(MODEL_PATH) > 100_000:
-        return True
-    if cb: cb("Lade Modell (~26 MB)...")
-    def hook(c, bs, ts):
-        if ts > 0 and cb: cb(f"Download: {min(100,int(c*bs*100/ts))}%")
-    try:
-        urllib.request.urlretrieve(MODEL_URL, MODEL_PATH, hook)
-        return True
-    except:
-        return False
+    return download_model(MODEL_PATH, MODEL_URL, cb)
 
 # ═══════════════════════════════════════════════════════════════
 #  KAMERA-AUSWAHL GUI
@@ -249,70 +224,6 @@ def camera_selector_gui():
 # ═══════════════════════════════════════════════════════════════
 #  ADAPTIVE MAUSBEWEGUNG mit Bewegungsvorhersage
 # ═══════════════════════════════════════════════════════════════
-class AdaptiveMouse:
-    def __init__(self):
-        self.kx  = SCR_W/2/SCR_W
-        self.ky  = SCR_H/2/SCR_H
-        self.vx  = 0.0
-        self.vy  = 0.0
-        self.px  = None
-        self.py  = None
-        self.sx  = SCR_W//2
-        self.sy  = SCR_H//2
-
-    def update(self, ix, iy):
-        # Erster Frame
-        if self.px is None:
-            self.px, self.py = ix, iy
-            self.kx, self.ky = ix, iy
-            return self.sx, self.sy
-
-        # Hand kann jetzt bis an den Rand gehen
-        # Margin: Kanten werden auf Bildschirmränder gemappt
-        m  = CAM_MARGIN
-        nx = (ix - m) / (1.0 - 2*m)
-        ny = (iy - m) / (1.0 - 2*m)
-        nx = max(0.0, min(1.0, nx))
-        ny = max(0.0, min(1.0, ny))
-
-        dx = nx - self.px
-        dy = ny - self.py
-        self.px, self.py = nx, ny
-
-        # Dead-Zone
-        if abs(dx) < DEAD_ZONE: dx = 0
-        if abs(dy) < DEAD_ZONE: dy = 0
-        if dx == 0 and dy == 0:
-            return self.sx, self.sy
-
-        speed = math.hypot(dx, dy)
-        if speed > SPEED_THRESH:
-            factor = ACCEL * (speed / SPEED_THRESH) ** 1.5
-            alpha  = SMOOTHING_FAST
-        else:
-            factor = 1.0
-            alpha  = SMOOTHING_SLOW
-
-        # Velocity mit Momentum
-        self.vx = self.vx * 0.55 + dx * factor * 0.45
-        self.vy = self.vy * 0.55 + dy * factor * 0.45
-
-        # Bewegungsvorhersage: etwas in Richtung der Bewegung vorausschauen
-        predicted_x = nx + self.vx * PREDICTION * SENSITIVITY
-        predicted_y = ny + self.vy * PREDICTION * SENSITIVITY
-
-        self.kx += (predicted_x - self.kx) * alpha
-        self.ky += (predicted_y - self.ky) * alpha
-
-        self.sx = int(max(0, min(SCR_W-1, self.kx * SCR_W * SENSITIVITY)))
-        self.sy = int(max(0, min(SCR_H-1, self.ky * SCR_H * SENSITIVITY)))
-        return self.sx, self.sy
-
-    def set(self, sx, sy):
-        self.sx, self.sy = sx, sy
-        self.kx, self.ky = sx/SCR_W, sy/SCR_H
-        self.vx = self.vy = 0
-
 # ═══════════════════════════════════════════════════════════════
 #  GESTEN-ERKENNUNG
 # ═══════════════════════════════════════════════════════════════
@@ -333,7 +244,13 @@ def fingers_up(result):
 
     # Handseite bestimmen: Handgelenk links/rechts
     # Nach cv2.flip(frame,1): linke Seite = rechte Hand
-    is_right_hand = lms[0].x < 0.5
+    # The input image is mirrored, as expected by MediaPipe handedness.
+    # Fall back to palm geometry, which does not depend on screen position.
+    handedness = getattr(result, "handedness", None)
+    if handedness and handedness[0]:
+        is_right_hand = handedness[0][0].category_name == "Right"
+    else:
+        is_right_hand = lms[5].x < lms[17].x
 
     up = []
 
@@ -439,7 +356,7 @@ def classify_gesture(result):
 # ═══════════════════════════════════════════════════════════════
 #  MAUS-SUCHE (Wiggle-Effekt)
 # ═══════════════════════════════════════════════════════════════
-def perform_mouse_wiggle():
+def perform_mouse_wiggle(cancel=None):
     """Maus macht Kreis-Muster UND zeigt Overlay direkt am Mauszeiger."""
     if not HAS_GUI: return
 
@@ -474,11 +391,14 @@ def perform_mouse_wiggle():
     cx, cy = pyautogui.position()
     r, steps = 50, 20
     for i in range(steps+1):
+        if cancel is not None and cancel.is_set():
+            return
         angle = (i / steps) * 2 * math.pi
         nx = cx + int(r * math.cos(angle))
         ny = cy + int(r * math.sin(angle))
         pyautogui.moveTo(nx, ny, duration=0.015)
-    pyautogui.moveTo(cx, cy, duration=0.05)
+    if cancel is None or not cancel.is_set():
+        pyautogui.moveTo(cx, cy, duration=0.05)
 
 # ═══════════════════════════════════════════════════════════════
 #  VISUALISIERUNG
@@ -550,13 +470,10 @@ def draw_badge(frame, gesture, drag, paused, ss_pct):
 # ═══════════════════════════════════════════════════════════════
 #  STEUERUNGS-FENSTER (separates PyQt5-Fenster, immer oben)
 # ═══════════════════════════════════════════════════════════════
-try:
-    from PyQt5.QtWidgets import QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame
-    from PyQt5.QtCore import Qt, QTimer, pyqtSignal, QObject
-    from PyQt5.QtGui import QFont
-    HAS_QT = True
-except ImportError:
-    HAS_QT = False
+from PyQt5.QtWidgets import QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame
+from PyQt5.QtCore import Qt, QTimer, pyqtSignal, QObject
+from PyQt5.QtGui import QFont
+HAS_QT = True
 
 
 def draw_skeleton(frame, result, gesture, fw, fh):
@@ -878,302 +795,343 @@ def take_screenshot():
 # ═══════════════════════════════════════════════════════════════
 #  HAUPTSCHLEIFE
 # ═══════════════════════════════════════════════════════════════
+def release_mouse():
+    """Release a drag even if the pointer has reached the failsafe corner."""
+    if HAS_GUI:
+        failsafe = pyautogui.FAILSAFE
+        try:
+            pyautogui.FAILSAFE = False
+            pyautogui.mouseUp()
+        finally:
+            pyautogui.FAILSAFE = failsafe
+
+
 def run(camera_index):
     be  = cv2.CAP_DSHOW if sys.platform=="win32" else cv2.CAP_ANY
     cap = cv2.VideoCapture(camera_index, be)
     if not cap.isOpened():
-        print(f"Kamera {camera_index} nicht gefunden!"); return
+        cap.release()
+        raise RuntimeError(f"Kamera {camera_index} nicht gefunden!")
 
-    # Versuche HD, fallback auf 640×480
-    cap.set(cv2.CAP_PROP_FRAME_WIDTH,  FRAME_W)
-    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, FRAME_H)
-    cap.set(cv2.CAP_PROP_FPS,          30)
-    cap.set(cv2.CAP_PROP_BUFFERSIZE,   1)
-    fw = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-    fh = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-    print(f"Kamera {camera_index}: {fw}×{fh}  –  Gesture Mouse v3.0 läuft")
-    print("  F8=Overlay  F9=Pause  F10=Beenden")
+    qt_app = ctrl_win = None
+    hotkey_handles = []
+    wiggle_thread = None
+    wiggle_cancel = threading.Event()
+    drag_active = False
+    original_stderr = sys.stderr
+    try:
+        # Versuche HD, fallback auf 640×480
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH,  FRAME_W)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, FRAME_H)
+        cap.set(cv2.CAP_PROP_FPS,          30)
+        cap.set(cv2.CAP_PROP_BUFFERSIZE,   1)
+        fw = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+        fh = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+        print(f"Kamera {camera_index}: {fw}×{fh}  –  Gesture Mouse v3.0 läuft")
+        print("  F8=Overlay  F9=Pause  F10=Beenden")
 
-    # MediaPipe Warnungen auch zur Laufzeit unterdrücken
-    _old_stderr = sys.stderr
-    sys.stderr = _NullIO()
-    opts = HandLandmarkerOptions(
-        base_options=BaseOptions(model_asset_path=MODEL_PATH),
-        running_mode=RunningMode.IMAGE,
-        num_hands=1,
-        min_hand_detection_confidence=0.40,   # niedrig = sehr großer Bereich
-        min_hand_presence_confidence =0.35,
-        min_tracking_confidence      =0.40,
-    )
-    sys.stderr = _old_stderr
+        # MediaPipe initialisieren
+        opts = HandLandmarkerOptions(
+            base_options=BaseOptions(model_asset_path=MODEL_PATH),
+            running_mode=RunningMode.IMAGE,
+            num_hands=1,
+            min_hand_detection_confidence=0.40,   # niedrig = sehr großer Bereich
+            min_hand_presence_confidence =0.35,
+            min_tracking_confidence      =0.40,
+        )
 
-    # ── Steuerungs-Fenster (PyQt5, always-on-top) ──────────────
-    qt_app, ctrl_win = make_controls_window()
+        # ── Steuerungs-Fenster (PyQt5, always-on-top) ──────────────
+        qt_app, ctrl_win = make_controls_window()
 
-    mouse           = AdaptiveMouse()
-    last_click      = 0
-    drag_active     = False
-    paused          = [False]
-    show_ctrl       = [True]
-    running         = [True]
-    zoom_level      = [0.0]   # virtuelles Zoom-Level
+        mouse           = AdaptiveMouse(SCR_W, SCR_H, CAM_MARGIN, DEAD_ZONE, SENSITIVITY)
+        drag_active     = False
+        paused          = [False]
+        show_ctrl       = [True]
+        running         = [True]
+        zoom_level      = [0.0]   # virtuelles Zoom-Level
 
-    history         = collections.deque(maxlen=GESTURE_FRAMES)
-    trail           = collections.deque(maxlen=28)
-    fps_buf         = collections.deque(maxlen=60)
+        history         = collections.deque(maxlen=GESTURE_FRAMES)
+        trail           = collections.deque(maxlen=28)
+        fps_buf         = collections.deque(maxlen=60)
 
-    flash_frames    = 0
-    no_hand_frames  = 0
-    ss_start        = 0.0
-    ss_pct          = 0.0
-    last_gesture    = "KEINE"
-    prev_y          = None
-    prev_iy_zoom    = None
-    wiggle_active   = False
-    wiggle_thread   = None
-    alttab_last     = 0.0
+        flash_frames    = 0
+        no_hand_frames  = 0
+        ss_start        = 0.0
+        ss_pct          = 0.0
+        last_gesture    = "KEINE"
+        prev_y          = None
+        prev_iy_zoom    = None
+        wiggle_active   = False
+        wiggle_thread   = None
+        screenshot_taken = False
 
-    # ── Hotkeys ─────────────────────────────────────────────────
-    if HAS_KB:
-        keyboard.add_hotkey("f8",  lambda: show_ctrl.__setitem__(0, not show_ctrl[0]))
-        keyboard.add_hotkey("f9",  lambda: paused.__setitem__(0, not paused[0]))
-        keyboard.add_hotkey("f10", lambda: running.__setitem__(0, False))
+        # ── Hotkeys ─────────────────────────────────────────────────
+        if HAS_KB:
+            try:
+                hotkey_handles.append(keyboard.add_hotkey("f8", lambda: show_ctrl.__setitem__(0, not show_ctrl[0])))
+                hotkey_handles.append(keyboard.add_hotkey("f9", lambda: paused.__setitem__(0, not paused[0])))
+                hotkey_handles.append(keyboard.add_hotkey("f10", lambda: running.__setitem__(0, False)))
+            except Exception as exc:
+                for handle in hotkey_handles:
+                    keyboard.remove_hotkey(handle)
+                hotkey_handles.clear()
+                print(f"Globale Hotkeys nicht verfügbar: {exc}. Im Kamerafenster P/Q/Esc verwenden.", file=sys.stderr)
 
-    # Fenster erstellen & immer im Vordergrund (Windows always-on-top)
-    WIN_NAME = "Gesture Mouse v3.0"
-    cv2.namedWindow(WIN_NAME, cv2.WINDOW_NORMAL)
-    cv2.resizeWindow(WIN_NAME, fw, fh)
+        # Fenster erstellen & immer im Vordergrund (Windows always-on-top)
+        WIN_NAME = "Gesture Mouse v3.0"
+        cv2.namedWindow(WIN_NAME, cv2.WINDOW_NORMAL)
+        cv2.resizeWindow(WIN_NAME, fw, fh)
 
-    # Always-on-top: OpenCV WND_PROP_TOPMOST (wie Qt.WindowStaysOnTopHint)
-    # + ctypes als Backup – beide Methoden zusammen wie im PyQt-Monitor-Code
-    _topmost_ticker = [0]
+        # Always-on-top: OpenCV WND_PROP_TOPMOST (wie Qt.WindowStaysOnTopHint)
+        # + ctypes als Backup – beide Methoden zusammen wie im PyQt-Monitor-Code
+        _topmost_ticker = [0]
 
-    def _set_topmost():
-        _topmost_ticker[0] += 1
-        # Alle 90 Frames wiederholen (hält Topmost nach Alt+Tab / Klicks)
-        if _topmost_ticker[0] % 90 != 1:
-            return
-        # Methode 1: OpenCV nativer Weg (funktioniert auf allen Plattformen)
-        try:
-            cv2.setWindowProperty(WIN_NAME, cv2.WND_PROP_TOPMOST, 1.0)
-        except Exception:
-            pass
-        # Methode 2: Windows API Backup (wie Qt.WindowStaysOnTopHint intern)
-        try:
-            import ctypes
-            hwnd = ctypes.windll.user32.FindWindowW(None, WIN_NAME)
-            if hwnd:
-                # HWND_TOPMOST=-1, SWP_NOSIZE=0x1, SWP_NOMOVE=0x2, SWP_NOACTIVATE=0x10
-                ctypes.windll.user32.SetWindowPos(
-                    hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)
-        except Exception:
-            pass
+        def _set_topmost():
+            _topmost_ticker[0] += 1
+            # Alle 90 Frames wiederholen (hält Topmost nach Alt+Tab / Klicks)
+            if _topmost_ticker[0] % 90 != 1:
+                return
+            # Methode 1: OpenCV nativer Weg (funktioniert auf allen Plattformen)
+            try:
+                cv2.setWindowProperty(WIN_NAME, cv2.WND_PROP_TOPMOST, 1.0)
+            except Exception:
+                pass
+            # Methode 2: Windows API Backup (wie Qt.WindowStaysOnTopHint intern)
+            try:
+                import ctypes
+                hwnd = ctypes.windll.user32.FindWindowW(None, WIN_NAME)
+                if hwnd:
+                    # HWND_TOPMOST=-1, SWP_NOSIZE=0x1, SWP_NOMOVE=0x2, SWP_NOACTIVATE=0x10
+                    ctypes.windll.user32.SetWindowPos(
+                        hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)
+            except Exception:
+                pass
 
-    result = type("R", (), {"hand_landmarks": []})()   # leeres Ergebnis
+        result = type("R", (), {"hand_landmarks": []})()   # leeres Ergebnis
 
-    sys.stderr = _NullIO()
-    with HandLandmarker.create_from_options(opts) as det:
-        sys.stderr = _old_stderr
-        while running[0]:
-            ret, frame = cap.read()
-            if not ret: break
-            frame = cv2.flip(frame, 1)
-            now   = time.time()
-            fps_buf.append(now)
-            fps = len([t for t in fps_buf if now-t<1.0])
+        with HandLandmarker.create_from_options(opts) as det:
+            while running[0]:
+                ret, frame = cap.read()
+                if not ret: break
+                frame = cv2.flip(frame, 1)
+                now   = time.monotonic()
+                fps_buf.append(now)
+                fps = len([t for t in fps_buf if now-t<1.0])
 
-            if not paused[0]:
-                rgb    = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-                _old_stderr = sys.stderr
-                sys.stderr = _NullIO()
-                mp_img = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
-                result = det.detect(mp_img)
-                sys.stderr = _old_stderr
+                if paused[0]:
+                    wiggle_cancel.set()
+                    if wiggle_thread is not None and wiggle_thread.is_alive():
+                        wiggle_thread.join(timeout=1.0)
+                    if should_release_drag(drag_active, "KEINE", paused=True):
+                        release_mouse()
+                        drag_active = False
+                    history.clear()
+                    last_gesture = "KEINE"
+                    prev_y = prev_iy_zoom = None
+                    ss_pct = 0.0
+                    screenshot_taken = False
+                if not paused[0]:
+                    rgb    = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                    mp_img = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+                    result = det.detect(mp_img)
 
-                if result.hand_landmarks:
-                    no_hand_frames = 0
-                    gesture = classify_gesture(result)
-                    history.append(gesture)
-                    stable  = max(set(history), key=list(history).count)
+                    if result.hand_landmarks:
+                        no_hand_frames = 0
+                        gesture = classify_gesture(result)
+                        history.append(gesture)
+                        # Require a full, unanimous window before changing state.
+                        stable = history[0] if len(history) == GESTURE_FRAMES and len(set(history)) == 1 else "KEINE"
+                        if stable != "SUCHE":
+                            wiggle_cancel.set()
+                            if wiggle_thread is not None and wiggle_thread.is_alive():
+                                wiggle_thread.join(timeout=1.0)
+                        if should_release_drag(drag_active, stable):
+                            release_mouse()
+                            drag_active = False
 
-                    ix, iy = get_lm(result, 8)
-                    trail.append((ix, iy))
-                    mx, my = mouse.update(ix, iy)
+                        ix, iy = get_lm(result, 8)
+                        trail.append((ix, iy))
+                        mx, my = mouse.update(ix, iy)
 
-                    # ── ZEIGE: Bewegen ───────────────────────────
-                    if stable == "ZEIGE":
-                        if drag_active and HAS_GUI:
-                            pyautogui.mouseUp(); drag_active=False
-                        if HAS_GUI: pyautogui.moveTo(mx, my)
+                        # ── ZEIGE: Bewegen ───────────────────────────
+                        if stable == "ZEIGE":
+                            if drag_active and HAS_GUI:
+                                release_mouse(); drag_active=False
+                            if HAS_GUI: pyautogui.moveTo(mx, my)
 
-                    # ── ZWEI: Linksklick ─────────────────────────
-                    elif stable == "ZWEI":
-                        if HAS_GUI: pyautogui.moveTo(mx, my)
-                        if now-last_click > CLICK_COOLDOWN:
-                            if HAS_GUI: pyautogui.click()
-                            last_click=now; flash_frames=5
+                        # ── ZWEI: Linksklick ─────────────────────────
+                        elif stable == "ZWEI":
+                            if HAS_GUI: pyautogui.moveTo(mx, my)
+                            if gesture_entered(stable, last_gesture):
+                                if HAS_GUI: pyautogui.click()
+                                flash_frames=5
 
-                    # ── OK: Doppelklick ──────────────────────────
-                    elif stable == "OK":
-                        if HAS_GUI: pyautogui.moveTo(mx, my)
-                        if now-last_click > CLICK_COOLDOWN*2:
-                            if HAS_GUI: pyautogui.doubleClick()
-                            last_click=now; flash_frames=6
+                        # ── OK: Doppelklick ──────────────────────────
+                        elif stable == "OK":
+                            if HAS_GUI: pyautogui.moveTo(mx, my)
+                            if gesture_entered(stable, last_gesture):
+                                if HAS_GUI: pyautogui.doubleClick()
+                                flash_frames=6
 
-                    # ── SHAKA: Rechtsklick ───────────────────────
-                    elif stable == "SHAKA":
-                        if HAS_GUI: pyautogui.moveTo(mx, my)
-                        if now-last_click > CLICK_COOLDOWN:
-                            if HAS_GUI: pyautogui.rightClick()
-                            last_click=now; flash_frames=3
+                        # ── SHAKA: Rechtsklick ───────────────────────
+                        elif stable == "SHAKA":
+                            if HAS_GUI: pyautogui.moveTo(mx, my)
+                            if gesture_entered(stable, last_gesture):
+                                if HAS_GUI: pyautogui.rightClick()
+                                flash_frames=3
 
-                    # ── FAUST: Drag ──────────────────────────────
-                    elif stable == "FAUST":
-                        if not drag_active:
-                            if HAS_GUI: pyautogui.mouseDown()
-                            drag_active=True
-                        if HAS_GUI: pyautogui.moveTo(mx, my)
+                        # ── FAUST: Drag ──────────────────────────────
+                        elif stable == "FAUST":
+                            if not drag_active:
+                                if HAS_GUI: pyautogui.mouseDown()
+                                drag_active=True
+                            if HAS_GUI: pyautogui.moveTo(mx, my)
 
-                    # ── OFFEN: Scrollen (velocity-basiert) ───────
-                    elif stable == "OFFEN":
-                        if drag_active:
-                            if HAS_GUI: pyautogui.mouseUp(); drag_active=False
-                        if prev_y is not None:
-                            d = iy - prev_y
-                            if abs(d) > 0.002 and HAS_GUI:
-                                # Exponentiell: kleine Bewegung=langsam, große=sehr schnell
-                                speed_factor = abs(d) / 0.01
-                                scroll_amt = int(math.copysign(
-                                    max(1, SCROLL_SPEED * speed_factor ** 1.8),
-                                    -d))
-                                pyautogui.scroll(scroll_amt)
-                        prev_y = iy
+                        # ── OFFEN: Scrollen (velocity-basiert) ───────
+                        elif stable == "OFFEN":
+                            if drag_active:
+                                release_mouse(); drag_active=False
+                            if prev_y is not None:
+                                d = iy - prev_y
+                                if abs(d) > 0.002 and HAS_GUI:
+                                    # Exponentiell: kleine Bewegung=langsam, große=sehr schnell
+                                    speed_factor = abs(d) / 0.01
+                                    scroll_amt = int(math.copysign(
+                                        max(1, SCROLL_SPEED * speed_factor ** 1.8),
+                                        -d))
+                                    pyautogui.scroll(scroll_amt)
+                            prev_y = iy
 
-                    # ── DREI: Screenshot (3s halten) ─────────────
-                    elif stable == "DREI":
-                        if last_gesture != "DREI": ss_start=now
-                        elapsed = now - ss_start
-                        ss_pct  = min(1.0, elapsed/SCREENSHOT_HOLD)
-                        if ss_pct>=1.0:
-                            take_screenshot()
-                            flash_frames=8; ss_start=now+5
+                        # ── DREI: Screenshot (3s halten) ─────────────
+                        elif stable == "DREI":
+                            if last_gesture != "DREI": ss_start=now
+                            elapsed = now - ss_start
+                            ss_pct  = min(1.0, elapsed/SCREENSHOT_HOLD)
+                            if ss_pct>=1.0 and not screenshot_taken:
+                                take_screenshot()
+                                flash_frames=8; screenshot_taken=True
+                        else:
+                            ss_pct = 0.0
+
+                        # ── VIER: Zoom ───────────────────────────────
+                        if stable == "VIER":
+                            if drag_active:
+                                release_mouse(); drag_active=False
+                            if prev_iy_zoom is not None:
+                                d = iy - prev_iy_zoom
+                                if abs(d)>0.004 and HAS_GUI:
+                                    if d < 0:
+                                        pyautogui.hotkey("ctrl","equal")   # Zoom In
+                                        zoom_level[0] = min(3.0, zoom_level[0]+ZOOM_SPEED)
+                                    else:
+                                        pyautogui.hotkey("ctrl","minus")   # Zoom Out
+                                        zoom_level[0] = max(-3.0,zoom_level[0]-ZOOM_SPEED)
+                            prev_iy_zoom = iy
+                        else:
+                            prev_iy_zoom = None
+
+                        # ── MITTEL: Alt+Tab ──────────────────────────
+                        if stable == "MITTEL" and gesture_entered(stable, last_gesture) and HAS_GUI:
+                            pyautogui.hotkey("alt","tab")
+                            flash_frames=4
+
+                        # ── KOPIEREN: Ctrl+C ──────────────────────────
+                        if stable == "KOPIEREN" and gesture_entered(stable, last_gesture) and HAS_GUI:
+                            pyautogui.hotkey("ctrl","c")
+                            flash_frames=4
+
+                        # ── EINFUEGEN: Ctrl+V ─────────────────────────
+                        if stable == "EINFUEGEN" and gesture_entered(stable, last_gesture) and HAS_GUI:
+                            pyautogui.hotkey("ctrl","v")
+                            flash_frames=4
+
+                        # ── UNDO: Ctrl+Z ───────────────────────────────
+                        if stable == "UNDO" and gesture_entered(stable, last_gesture) and HAS_GUI:
+                            pyautogui.hotkey("ctrl","z")
+                            flash_frames=3
+
+                        # ── SPEICHERN: Ctrl+S ──────────────────────────
+                        if stable == "SPEICHERN" and gesture_entered(stable, last_gesture) and HAS_GUI:
+                            pyautogui.hotkey("ctrl","s")
+                            flash_frames=4
+
+                        # ── SUCHE: Wiggle ────────────────────────────
+                        if stable == "SUCHE":
+                            wiggle_active = True
+                            if gesture_entered(stable, last_gesture) and (wiggle_thread is None or not wiggle_thread.is_alive()):
+                                wiggle_cancel = threading.Event()
+                                wiggle_thread = threading.Thread(
+                                    target=perform_mouse_wiggle, args=(wiggle_cancel,), daemon=True)
+                                wiggle_thread.start()
+                        else:
+                            if last_gesture == "SUCHE": wiggle_active=False
+
+                        # Aufräumen wenn Geste wechselt
+                        if stable not in ("OFFEN",):    prev_y = None
+                        if stable not in ("DREI",):     ss_pct = 0.0; screenshot_taken = False
+                        if stable not in ("SUCHE",):    wiggle_active=False
+
+                        last_gesture = stable
+                        draw_skeleton(frame, result, stable, fw, fh)
+
                     else:
-                        ss_pct = 0.0
-
-                    # ── VIER: Zoom ───────────────────────────────
-                    if stable == "VIER":
+                        wiggle_cancel.set()
+                        no_hand_frames += 1
                         if drag_active:
-                            if HAS_GUI: pyautogui.mouseUp(); drag_active=False
-                        if prev_iy_zoom is not None:
-                            d = iy - prev_iy_zoom
-                            if abs(d)>0.004 and HAS_GUI:
-                                if d < 0:
-                                    pyautogui.hotkey("ctrl","equal")   # Zoom In
-                                    zoom_level[0] = min(3.0, zoom_level[0]+ZOOM_SPEED)
-                                else:
-                                    pyautogui.hotkey("ctrl","minus")   # Zoom Out
-                                    zoom_level[0] = max(-3.0,zoom_level[0]-ZOOM_SPEED)
-                        prev_iy_zoom = iy
-                    else:
-                        prev_iy_zoom = None
+                            release_mouse(); drag_active=False
+                        history.clear(); trail.clear()
+                        prev_y=None; prev_iy_zoom=None
+                        last_gesture="KEINE"; ss_pct=0.0; wiggle_active=False; screenshot_taken=False
 
-                    # ── MITTEL: Alt+Tab ──────────────────────────
-                    if stable == "MITTEL" and now-alttab_last > 1.0 and HAS_GUI:
-                        pyautogui.hotkey("alt","tab")
-                        alttab_last = now; flash_frames=4
+                # ── Render ───────────────────────────────────────────
+                draw_hand_zone(frame, fw, fh)
+                draw_no_hand(frame, no_hand_frames, fw, fh)
+                draw_trail(frame, trail, fw, fh)
+                draw_click_flash(frame, flash_frames)
+                draw_screenshot_overlay(frame, ss_pct, fw, fh)
+                draw_zoom_indicator(frame, zoom_level[0], fw, fh)
+                draw_badge(frame, last_gesture, drag_active, paused[0], ss_pct)
+                draw_status_bar(frame, mouse.sx, mouse.sy,
+                                drag_active, fps, paused[0], camera_index, fw, fh)
+                if flash_frames>0: flash_frames-=1
 
-                    # ── KOPIEREN: Ctrl+C ──────────────────────────
-                    if stable == "KOPIEREN" and now-last_click > CLICK_COOLDOWN*2 and HAS_GUI:
-                        pyautogui.hotkey("ctrl","c")
-                        last_click = now; flash_frames=4
+                cv2.imshow(WIN_NAME, frame)
+                _set_topmost()   # Kamera-Fenster angepinnt halten
 
-                    # ── EINFUEGEN: Ctrl+V ─────────────────────────
-                    if stable == "EINFUEGEN" and now-last_click > CLICK_COOLDOWN*2 and HAS_GUI:
-                        pyautogui.hotkey("ctrl","v")
-                        last_click = now; flash_frames=4
+                # Qt-Steuerungs-Fenster aktualisieren
+                if ctrl_win is not None:
+                    hand_vis = bool(result.hand_landmarks)
+                    ctrl_win.update_state(
+                        last_gesture, drag_active, paused[0],
+                        mouse.sx, mouse.sy, hand_vis, wiggle_active)
+                    if qt_app:
+                        qt_app.processEvents()
+                    # F8: Steuerungs-Fenster ein/ausblenden
+                    if show_ctrl[0] != ctrl_win.isVisible():
+                        if show_ctrl[0]: ctrl_win.show()
+                        else:            ctrl_win.hide()
 
-                    # ── UNDO: Ctrl+Z ───────────────────────────────
-                    if stable == "UNDO" and now-last_click > CLICK_COOLDOWN*2 and HAS_GUI:
-                        pyautogui.hotkey("ctrl","z")
-                        last_click = now; flash_frames=3
-
-                    # ── SPEICHERN: Ctrl+S ──────────────────────────
-                    if stable == "SPEICHERN" and now-last_click > CLICK_COOLDOWN*2 and HAS_GUI:
-                        pyautogui.hotkey("ctrl","s")
-                        last_click = now; flash_frames=4
-
-                    # ── SUCHE: Wiggle ────────────────────────────
-                    if stable == "SUCHE":
-                        wiggle_active = True
-                        if wiggle_thread is None or not wiggle_thread.is_alive():
-                            wiggle_thread = threading.Thread(
-                                target=perform_mouse_wiggle, daemon=True)
-                            wiggle_thread.start()
-                    else:
-                        if last_gesture == "SUCHE": wiggle_active=False
-
-                    # Aufräumen wenn Geste wechselt
-                    if stable not in ("OFFEN",):    prev_y = None
-                    if stable not in ("DREI",):     ss_pct = 0.0
-                    if stable not in ("SUCHE",):    wiggle_active=False
-                    if stable not in ("FAUST","VIER","ZEIGE","OFFEN",
-                                      "ZWEI","OK","SHAKA","MITTEL","SUCHE",
-                                      "DREI","KOPIEREN","EINFUEGEN","UNDO","SPEICHERN"):
-                        if drag_active:
-                            if HAS_GUI: pyautogui.mouseUp(); drag_active=False
-
-                    last_gesture = stable
-                    draw_skeleton(frame, result, stable, fw, fh)
-
-                else:
-                    no_hand_frames += 1
-                    if drag_active:
-                        if HAS_GUI: pyautogui.mouseUp(); drag_active=False
-                    history.clear(); trail.clear()
-                    prev_y=None; prev_iy_zoom=None
-                    last_gesture="KEINE"; ss_pct=0.0; wiggle_active=False
-
-            # ── Render ───────────────────────────────────────────
-            draw_hand_zone(frame, fw, fh)
-            draw_no_hand(frame, no_hand_frames, fw, fh)
-            draw_trail(frame, trail, fw, fh)
-            draw_click_flash(frame, flash_frames)
-            draw_screenshot_overlay(frame, ss_pct, fw, fh)
-            draw_zoom_indicator(frame, zoom_level[0], fw, fh)
-            draw_badge(frame, last_gesture, drag_active, paused[0], ss_pct)
-            draw_status_bar(frame, mouse.sx, mouse.sy,
-                            drag_active, fps, paused[0], camera_index, fw, fh)
-            if flash_frames>0: flash_frames-=1
-
-            cv2.imshow(WIN_NAME, frame)
-            _set_topmost()   # Kamera-Fenster angepinnt halten
-
-            # Qt-Steuerungs-Fenster aktualisieren
-            if ctrl_win is not None:
-                hand_vis = bool(result.hand_landmarks)
-                ctrl_win.update_state(
-                    last_gesture, drag_active, paused[0],
-                    mouse.sx, mouse.sy, hand_vis, wiggle_active)
-                if qt_app:
-                    qt_app.processEvents()
-                # F8: Steuerungs-Fenster ein/ausblenden
-                if show_ctrl[0] != ctrl_win.isVisible():
-                    if show_ctrl[0]: ctrl_win.show()
-                    else:            ctrl_win.hide()
-
-            key = cv2.waitKey(1) & 0xFF
-            if not HAS_KB:
+                key = cv2.waitKey(1) & 0xFF
+                # Local emergency controls remain available even with global hotkeys.
                 if key in (ord('q'),27):       running[0]=False
                 elif key == ord('p'):          paused[0] = not paused[0]
                 elif key == ord('c'):          show_ctrl[0] = not show_ctrl[0]
 
-    if drag_active and HAS_GUI: pyautogui.mouseUp()
-    if HAS_KB: keyboard.unhook_all()
-    cap.release(); cv2.destroyAllWindows()
-    if ctrl_win is not None:
-        ctrl_win.close()
-    if qt_app is not None:
-        qt_app.processEvents()
+    finally:
+        sys.stderr = original_stderr
+        wiggle_cancel.set()
+        if wiggle_thread is not None:
+            wiggle_thread.join(timeout=1.0)
+        if drag_active:
+            release_mouse()
+        for handle in hotkey_handles:
+            keyboard.remove_hotkey(handle)
+        cap.release()
+        cv2.destroyAllWindows()
+        if ctrl_win is not None:
+            ctrl_win.close()
+        if qt_app is not None:
+            qt_app.processEvents()
     print("Gesture Mouse beendet.")
 
 # ═══════════════════════════════════════════════════════════════
