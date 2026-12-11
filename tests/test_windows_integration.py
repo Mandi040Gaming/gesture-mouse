@@ -69,5 +69,34 @@ class ApplicationTests(unittest.TestCase):
         io.mouseUp.assert_called_once()
         cap.release.assert_called_once()
 
+    def test_training_never_sends_input(self):
+        app = self.app
+        cap = MagicMock()
+        cap.isOpened.return_value = True
+        cap.read.return_value = (True, MagicMock())
+        cap.get.return_value = 640
+        cv, io = MagicMock(), MagicMock()
+        cv.VideoCapture.return_value = cap
+        result = SimpleNamespace(hand_landmarks=[[SimpleNamespace(x=.5, y=.5) for _ in range(21)]])
+        detector = MagicMock()
+        detector.detect.side_effect = [result] * app.GESTURE_FRAMES + [RuntimeError('end')]
+        landmarker = MagicMock()
+        landmarker.create_from_options.return_value.__enter__.return_value = detector
+        drawing = ['draw_hand_zone', 'draw_no_hand', 'draw_trail', 'draw_click_flash',
+                   'draw_screenshot_overlay', 'draw_zoom_indicator', 'draw_badge',
+                   'draw_status_bar', 'draw_skeleton']
+        with patch.object(app, 'cv2', cv), patch.object(app, 'pyautogui', io), \
+             patch.object(app, 'HAS_GUI', True), patch.object(app, 'HAS_KB', False), \
+             patch.object(app, 'make_controls_window', return_value=(None, None)), \
+             patch.object(app, 'HandLandmarker', landmarker), \
+             patch.object(app, 'HandLandmarkerOptions'), patch.object(app, 'BaseOptions'), \
+             patch.object(app, 'classify_gesture', return_value='FAUST'), \
+             patch.object(app.mp, 'Image'), \
+             patch.multiple(app, **{name: MagicMock() for name in drawing}):
+            with self.assertRaisesRegex(RuntimeError, 'end'):
+                app.run(0, training=True)
+        for name in ('mouseDown', 'mouseUp', 'moveTo', 'click', 'hotkey', 'screenshot'):
+            getattr(io, name).assert_not_called()
+
 if __name__ == '__main__':
     unittest.main()

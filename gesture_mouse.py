@@ -29,6 +29,8 @@ os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"
 import sys, urllib.request, threading, time, math, collections, datetime, uuid
 from pathlib import Path
 from app_options import parse_options, DEFAULT_SCREENSHOTS
+from settings import load_store, save_store, GESTURES
+from gesture_core import suggest_calibration
 from model_manager import ensure_model as download_model
 from gesture_core import AdaptiveMouse, should_release_drag, allowed_gesture, GestureLatch, scroll_steps
 
@@ -814,15 +816,27 @@ def release_mouse():
             pyautogui.FAILSAFE = failsafe
 
 
+def play_feedback(enabled):
+    if enabled:
+        try:
+            import winsound
+            winsound.MessageBeep(winsound.MB_OK)
+        except (ImportError, RuntimeError):
+            pass
+
+
 def run(camera_index, *, start_paused=False, pointer_only=False,
         sensitivity=SENSITIVITY, screenshot_hold=SCREENSHOT_HOLD,
-        screenshot_dir=DEFAULT_SCREENSHOTS):
+        screenshot_dir=DEFAULT_SCREENSHOTS, dead_zone=DEAD_ZONE, bounds=None,
+        mapping=None, training=False, sound=False, visual_feedback=True,
+        language='de', on_calibrated=None, voice_model=None, personal_model=None):
     be  = cv2.CAP_DSHOW if sys.platform=="win32" else cv2.CAP_ANY
     cap = cv2.VideoCapture(camera_index, be)
     if not cap.isOpened():
         cap.release()
         raise RuntimeError(f"Kamera {camera_index} nicht gefunden!")
 
+    voice = None
     qt_app = ctrl_win = None
     hotkey_handles = []
     wiggle_thread = None
@@ -853,13 +867,25 @@ def run(camera_index, *, start_paused=False, pointer_only=False,
         # ── Steuerungs-Fenster (PyQt5, always-on-top) ──────────────
         qt_app, ctrl_win = make_controls_window()
 
-        mouse           = AdaptiveMouse(SCR_W, SCR_H, CAM_MARGIN, DEAD_ZONE, sensitivity)
+        mouse           = AdaptiveMouse(SCR_W, SCR_H, CAM_MARGIN, dead_zone, sensitivity, bounds=bounds)
         drag_active     = False
         paused          = [start_paused]
+        previous_pause  = start_paused
         show_ctrl       = [True]
         running         = [True]
         zoom_level      = [0.0]   # virtuelles Zoom-Level
 
+        output_enabled  = HAS_GUI and not training
+        mapping         = mapping or {}
+        calibration_samples = None
+        calibration_proposal = None
+        raw_gesture = "KEINE"
+        personal_samples = []
+        personal_suggestion = None
+        if personal_model is not None:
+            from personal_model import load_samples
+            personal_samples = load_samples(personal_model)
+        stability_count = 0
         action_latch    = GestureLatch()
         history         = collections.deque(maxlen=GESTURE_FRAMES)
         trail           = collections.deque(maxlen=28)
@@ -875,6 +901,12 @@ def run(camera_index, *, start_paused=False, pointer_only=False,
         wiggle_active   = False
         wiggle_thread   = None
         screenshot_taken = False
+
+        if voice_model is not None:
+            from voice_control import VoiceControl
+            print("Mikrofon aktiviert; Erkennung erfolgt lokal / microphone enabled, local recognition only.")
+            voice = VoiceControl(voice_model)
+            voice.start()
 
         # ── Hotkeys ─────────────────────────────────────────────────
         if HAS_KB:
@@ -922,6 +954,23 @@ def run(camera_index, *, start_paused=False, pointer_only=False,
 
         with HandLandmarker.create_from_options(opts) as det:
             while running[0]:
+                if voice is not None:
+                    import queue
+                    try:
+                        while True:
+                            command = voice.commands.get_nowait()
+                            if command == 'pause': paused[0] = True
+                            elif command == 'resume': paused[0] = False
+                            elif command == 'stop': running[0] = False
+                            elif command == 'screenshot' and not training and not paused[0] and output_enabled:
+                                take_screenshot(screenshot_dir)
+                    except queue.Empty:
+                        pass
+                if not running[0]:
+                    break
+                if paused[0] != previous_pause:
+                    play_feedback(sound)
+                    previous_pause = paused[0]
                 ret, frame = cap.read()
                 if not ret: break
                 frame = cv2.flip(frame, 1)
@@ -947,11 +996,26 @@ def run(camera_index, *, start_paused=False, pointer_only=False,
 
                     if result.hand_landmarks:
                         no_hand_frames = 0
-                        gesture = allowed_gesture(classify_gesture(result), pointer_only)
+                        raw_gesture = classify_gesture(result)
+                        personal_suggestion = None
+                        if training and personal_model is not None:
+                            from personal_model import features, suggest
+                            try:
+                                personal_suggestion = suggest(personal_samples, features(result.hand_landmarks[0]))
+                            except ValueError:
+                                pass
+                        if calibration_samples is not None:
+                            if len(calibration_samples) < 4000:
+                                calibration_samples.append(get_lm(result, 8))
+                        mapped_gesture = mapping.get(raw_gesture, raw_gesture)
+                        gesture = allowed_gesture(mapped_gesture, pointer_only)
                         history.append(gesture)
                         # Require a full, unanimous window before changing state.
                         stable = history[0] if len(history) == GESTURE_FRAMES and len(set(history)) == 1 else "KEINE"
+                        stability_count = history.count(gesture)
                         entered = action_latch.enter(stable)
+                        if entered:
+                            play_feedback(sound)
                         if stable not in ("KEINE", "DREI"):
                             screenshot_taken = False
                         if stable != "SUCHE":
@@ -968,37 +1032,37 @@ def run(camera_index, *, start_paused=False, pointer_only=False,
 
                         # ── ZEIGE: Bewegen ───────────────────────────
                         if stable == "ZEIGE":
-                            if drag_active and HAS_GUI:
+                            if drag_active:
                                 release_mouse(); drag_active=False
-                            if HAS_GUI: pyautogui.moveTo(mx, my)
+                            if output_enabled: pyautogui.moveTo(mx, my)
 
                         # ── ZWEI: Linksklick ─────────────────────────
                         elif stable == "ZWEI":
-                            if HAS_GUI: pyautogui.moveTo(mx, my)
+                            if output_enabled: pyautogui.moveTo(mx, my)
                             if entered:
-                                if HAS_GUI: pyautogui.click()
+                                if output_enabled: pyautogui.click()
                                 flash_frames=5
 
                         # ── OK: Doppelklick ──────────────────────────
                         elif stable == "OK":
-                            if HAS_GUI: pyautogui.moveTo(mx, my)
+                            if output_enabled: pyautogui.moveTo(mx, my)
                             if entered:
-                                if HAS_GUI: pyautogui.doubleClick()
+                                if output_enabled: pyautogui.doubleClick()
                                 flash_frames=6
 
                         # ── SHAKA: Rechtsklick ───────────────────────
                         elif stable == "SHAKA":
-                            if HAS_GUI: pyautogui.moveTo(mx, my)
+                            if output_enabled: pyautogui.moveTo(mx, my)
                             if entered:
-                                if HAS_GUI: pyautogui.rightClick()
+                                if output_enabled: pyautogui.rightClick()
                                 flash_frames=3
 
                         # ── FAUST: Drag ──────────────────────────────
                         elif stable == "FAUST":
-                            if not drag_active:
-                                if HAS_GUI: pyautogui.mouseDown()
+                            if not drag_active and output_enabled:
+                                pyautogui.mouseDown()
                                 drag_active=True
-                            if HAS_GUI: pyautogui.moveTo(mx, my)
+                            if output_enabled: pyautogui.moveTo(mx, my)
 
                         # ── OFFEN: Scrollen (velocity-basiert) ───────
                         elif stable == "OFFEN":
@@ -1006,7 +1070,7 @@ def run(camera_index, *, start_paused=False, pointer_only=False,
                                 release_mouse(); drag_active=False
                             if prev_y is not None:
                                 d = iy - prev_y
-                                if abs(d) > 0.002 and HAS_GUI:
+                                if abs(d) > 0.002 and output_enabled:
                                     # Cap sudden landmark jumps to avoid runaway scrolling.
                                     pyautogui.scroll(scroll_steps(d, SCROLL_SPEED))
                             prev_y = iy
@@ -1017,8 +1081,9 @@ def run(camera_index, *, start_paused=False, pointer_only=False,
                             elapsed = now - ss_start
                             ss_pct  = min(1.0, elapsed/screenshot_hold)
                             if ss_pct>=1.0 and not screenshot_taken:
-                                if take_screenshot(screenshot_dir) is not None:
+                                if output_enabled and take_screenshot(screenshot_dir) is not None:
                                     flash_frames=8
+                                    play_feedback(sound)
                                 screenshot_taken=True
                         else:
                             ss_pct = 0.0
@@ -1029,7 +1094,7 @@ def run(camera_index, *, start_paused=False, pointer_only=False,
                                 release_mouse(); drag_active=False
                             if prev_iy_zoom is not None:
                                 d = iy - prev_iy_zoom
-                                if abs(d)>0.004 and HAS_GUI:
+                                if abs(d)>0.004 and output_enabled:
                                     if d < 0:
                                         pyautogui.hotkey("ctrl","equal")   # Zoom In
                                         zoom_level[0] = min(3.0, zoom_level[0]+ZOOM_SPEED)
@@ -1041,34 +1106,34 @@ def run(camera_index, *, start_paused=False, pointer_only=False,
                             prev_iy_zoom = None
 
                         # ── MITTEL: Alt+Tab ──────────────────────────
-                        if stable == "MITTEL" and entered and HAS_GUI:
+                        if stable == "MITTEL" and entered and output_enabled:
                             pyautogui.hotkey("alt","tab")
                             flash_frames=4
 
                         # ── KOPIEREN: Ctrl+C ──────────────────────────
-                        if stable == "KOPIEREN" and entered and HAS_GUI:
+                        if stable == "KOPIEREN" and entered and output_enabled:
                             pyautogui.hotkey("ctrl","c")
                             flash_frames=4
 
                         # ── EINFUEGEN: Ctrl+V ─────────────────────────
-                        if stable == "EINFUEGEN" and entered and HAS_GUI:
+                        if stable == "EINFUEGEN" and entered and output_enabled:
                             pyautogui.hotkey("ctrl","v")
                             flash_frames=4
 
                         # ── UNDO: Ctrl+Z ───────────────────────────────
-                        if stable == "UNDO" and entered and HAS_GUI:
+                        if stable == "UNDO" and entered and output_enabled:
                             pyautogui.hotkey("ctrl","z")
                             flash_frames=3
 
                         # ── SPEICHERN: Ctrl+S ──────────────────────────
-                        if stable == "SPEICHERN" and entered and HAS_GUI:
+                        if stable == "SPEICHERN" and entered and output_enabled:
                             pyautogui.hotkey("ctrl","s")
                             flash_frames=4
 
                         # ── SUCHE: Wiggle ────────────────────────────
                         if stable == "SUCHE":
                             wiggle_active = True
-                            if entered and (wiggle_thread is None or not wiggle_thread.is_alive()):
+                            if entered and output_enabled and (wiggle_thread is None or not wiggle_thread.is_alive()):
                                 wiggle_cancel = threading.Event()
                                 wiggle_thread = threading.Thread(
                                     target=perform_mouse_wiggle, args=(wiggle_cancel,), daemon=True)
@@ -1086,6 +1151,8 @@ def run(camera_index, *, start_paused=False, pointer_only=False,
 
                     else:
                         wiggle_cancel.set()
+                        raw_gesture = "KEINE"
+                        stability_count = 0
                         no_hand_frames += 1
                         if drag_active:
                             release_mouse(); drag_active=False
@@ -1101,7 +1168,19 @@ def run(camera_index, *, start_paused=False, pointer_only=False,
                 draw_screenshot_overlay(frame, ss_pct, fw, fh)
                 draw_zoom_indicator(frame, zoom_level[0], fw, fh)
                 draw_badge(frame, last_gesture, drag_active, paused[0], ss_pct)
-                mode_label = "NUR ZEIGER [M]" if pointer_only else "ALLE GESTEN [M]"
+                mode_label = ("TRAINING [T]" if training else
+                              ("POINTER ONLY [M]" if pointer_only else "ALL GESTURES [M]"))
+                if visual_feedback:
+                    diagnostic = f"{raw_gesture} -> {last_gesture}  {stability_count}/{GESTURE_FRAMES}"
+                    cv2.putText(frame, diagnostic, (8, max(100, fh-60)), FONT, 0.5,
+                                (255, 255, 255), 1, cv2.LINE_AA)
+                if training and personal_model is not None:
+                    hint = f"LEARN [L] SAVE [J] N={len(personal_samples)} AI={personal_suggestion or '-'}"
+                    cv2.putText(frame, hint, (8, max(140, fh-108)), FONT, 0.5, (255,255,255), 1, cv2.LINE_AA)
+                if calibration_samples is not None:
+                    cv2.putText(frame, f"CALIBRATING {len(calibration_samples)} [K]", (8, max(120, fh-84)), FONT, 0.55, (0,220,255), 2, cv2.LINE_AA)
+                elif calibration_proposal is not None:
+                    cv2.putText(frame, "APPLY [Y] / CANCEL [N]", (8, max(120, fh-84)), FONT, 0.55, (0,220,255), 2, cv2.LINE_AA)
                 cv2.putText(frame, mode_label, (8, max(80, fh-36)), FONT, 0.55,
                             (0, 220, 255) if pointer_only else (130, 220, 130), 2, cv2.LINE_AA)
                 draw_status_bar(frame, mouse.sx, mouse.sy,
@@ -1129,6 +1208,62 @@ def run(camera_index, *, start_paused=False, pointer_only=False,
                 if key in (ord('q'),27):       running[0]=False
                 elif key == ord('p'):          paused[0] = not paused[0]
                 elif key == ord('c'):          show_ctrl[0] = not show_ctrl[0]
+                elif key == ord('t'):
+                    # Changing modes always releases input and requires fresh gesture confirmation.
+                    training = not training
+                    output_enabled = HAS_GUI and not training
+                    wiggle_cancel.set()
+                    if wiggle_thread is not None and wiggle_thread.is_alive():
+                        wiggle_thread.join(timeout=1.0)
+                    if drag_active:
+                        release_mouse()
+                        drag_active = False
+                    history.clear()
+                    last_gesture = "KEINE"
+                    prev_y = prev_iy_zoom = None
+                    ss_pct = 0.0
+                    calibration_samples = calibration_proposal = None
+                elif key == ord('l') and training and personal_model is not None:
+                    from personal_model import features, MAX_SAMPLES
+                    if result.hand_landmarks and raw_gesture in GESTURES and stability_count == GESTURE_FRAMES and len(personal_samples) < MAX_SAMPLES:
+                        try:
+                            personal_samples.append({'label': raw_gesture, 'features': features(result.hand_landmarks[0])})
+                            print(f"Lokales Beispiel gesammelt: {raw_gesture} ({len(personal_samples)}). J speichert.")
+                        except ValueError as exc:
+                            print(f"Beispiel ungueltig: {exc}", file=sys.stderr)
+                    else:
+                        print("Geste stabil zeigen / show a stable gesture first.")
+                elif key == ord('j') and training and personal_model is not None:
+                    from personal_model import save_samples
+                    try:
+                        save_samples(personal_model, personal_samples)
+                        print(f"Lokale Gestenbeispiele gespeichert: {personal_model}")
+                    except (OSError, ValueError) as exc:
+                        print(f"Speichern fehlgeschlagen: {exc}", file=sys.stderr)
+                elif key == ord('k') and training:
+                    if calibration_samples is None:
+                        calibration_samples = []
+                        calibration_proposal = None
+                        print("Kalibrierung: Zeigefinger im gewuenschten Bereich bewegen; K beendet.")
+                    else:
+                        try:
+                            calibration_proposal = suggest_calibration(calibration_samples)
+                            print(f"Vorschlag {calibration_proposal}: Y annehmen, N verwerfen.")
+                        except ValueError as exc:
+                            print(f"Kalibrierung fehlgeschlagen: {exc}", file=sys.stderr)
+                        calibration_samples = None
+                elif key == ord('y') and training and calibration_proposal is not None:
+                    mouse.bounds = calibration_proposal
+                    mouse.target = mouse.filtered = None
+                    if on_calibrated:
+                        try:
+                            on_calibrated(calibration_proposal)
+                        except (OSError, ValueError) as exc:
+                            print(f"Kalibrierung konnte nicht gespeichert werden: {exc}", file=sys.stderr)
+                    calibration_proposal = None
+                    print("Kalibrierung angewendet; weiterhin im Trainingsmodus.")
+                elif key == ord('n') and training:
+                    calibration_samples = calibration_proposal = None
                 elif key == ord('m'):
                     pointer_only = not pointer_only
                     # Do not carry an active drag or a partially recognized gesture
@@ -1147,6 +1282,8 @@ def run(camera_index, *, start_paused=False, pointer_only=False,
 
     finally:
         sys.stderr = original_stderr
+        if voice is not None:
+            voice.stop()
         wiggle_cancel.set()
         if wiggle_thread is not None:
             wiggle_thread.join(timeout=1.0)
@@ -1174,14 +1311,38 @@ if __name__ == "__main__":
         for index, width, height in cameras:
             print(f"Kamera {index}: {width}x{height}")
         sys.exit(0)
-    if options.camera is not None:
-        cam = options.camera
+    try:
+        store = load_store()
+        if options.profile is not None:
+            if options.profile not in store['profiles']:
+                raise ValueError(f"Unbekanntes Profil / unknown profile: {options.profile}")
+            store['active'] = options.profile
+        if options.settings:
+            from settings_ui import show_settings
+            show_settings(store)
+            sys.exit(0)
+        profile = store['profiles'][store['active']]
+    except (OSError, ValueError) as exc:
+        print(f"Einstellungen konnten nicht geladen werden: {exc}", file=sys.stderr)
+        sys.exit(1)
+    cam = options.camera if options.camera is not None else profile['camera']
+    if cam is not None:
         if not ensure_model(print):
             print("FEHLER – Modell fehlt.\n" + MODEL_URL); sys.exit(1)
     else:
         cam = camera_selector_gui()
     if cam is None:
         print("Abgebrochen."); sys.exit(0)
-    run(cam, start_paused=options.start_paused, pointer_only=options.pointer_only,
-        sensitivity=options.sensitivity, screenshot_hold=options.screenshot_hold,
-        screenshot_dir=options.screenshot_dir)
+    def save_calibration(bounds):
+        store['profiles'][store['active']]['bounds'] = bounds
+        save_store(store)
+    run(cam,
+        start_paused=profile['start_paused'] if options.start_paused is None else options.start_paused,
+        pointer_only=profile['pointer_only'] if options.pointer_only is None else options.pointer_only,
+        training=profile['training'] if options.training is None else options.training,
+        sensitivity=profile['sensitivity'] if options.sensitivity is None else options.sensitivity,
+        screenshot_hold=profile['screenshot_hold'] if options.screenshot_hold is None else options.screenshot_hold,
+        screenshot_dir=options.screenshot_dir or profile['screenshot_dir'] or DEFAULT_SCREENSHOTS,
+        dead_zone=profile['dead_zone'], bounds=profile['bounds'], mapping=profile['mapping'],
+        sound=profile['sound'], visual_feedback=profile['visual_feedback'], language=profile['language'],
+        on_calibrated=save_calibration, voice_model=options.voice_model, personal_model=options.personal_model)
