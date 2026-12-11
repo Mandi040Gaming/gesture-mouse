@@ -52,8 +52,9 @@
 | `F8` | Steuerungs-Overlay ein/aus |
 | `F9` | Pause / Fortsetzen |
 | `F10` | Beenden |
+| `M` im Kamerafenster | Zwischen allen Gesten und Nur-Zeiger-Modus wechseln |
 
-**Sicherheit:** F9 pausiert und lässt eine gehaltene Maustaste los. F10 beendet das Programm. Im Kamerafenster funktionieren auch `P` (Pause) und `Q`/`Esc` (Beenden). Der PyAutoGUI-Notstopp ist aktiv: Maus in eine Bildschirmecke bewegen. Einzelaktionen wie Klick, Einfügen und Rückgängig lösen einmal pro Geste aus; zum Wiederholen die Geste wechseln.
+**Sicherheit:** F9 pausiert und lässt eine gehaltene Maustaste los. F10 beendet das Programm. Im Kamerafenster funktionieren auch `P` (Pause) und `Q`/`Esc` (Beenden). Der PyAutoGUI-Notstopp ist aktiv: Maus in eine Bildschirmecke bewegen. Einzelaktionen wie Klick, Einfügen und Rückgängig lösen einmal pro bestätigter Geste aus; zum Wiederholen eine andere Geste zeigen. Kurze Erkennungsaussetzer lösen sie nicht erneut aus.
 
 ---
 
@@ -78,6 +79,25 @@ python gesture_mouse.py
 - **Windows 10/11** (64-bit)
 - **Webcam** (USB oder integriert)
 - Internetverbindung beim ersten Start (Modell-Download). Das Modell wird neben dem Skript gespeichert; Screenshots ebenfalls. Beide können sensible bzw. große lokale Dateien sein.
+
+---
+
+## 🆕 Startoptionen und sicherer Zeigermodus
+
+Der **Nur-Zeiger-Modus** erlaubt ausschließlich die Zeigefinger-Bewegung; Klicks, Drag, Scrollen und Tastenkürzel sind deaktiviert. Mit `M` im fokussierten Kamerafenster lässt sich zwischen diesem Modus und allen Gesten wechseln. Ein aktiver Drag wird beim Wechsel losgelassen.
+
+Beispiele in der Windows-Eingabeaufforderung im Projektordner:
+
+```bat
+run.bat --list-cameras
+run.bat 0 --start-paused --pointer-only
+run.bat 0 --sensitivity 0.25 --screenshot-hold 5 --screenshot-dir "%USERPROFILE%\Pictures\GestureMouse"
+run.bat --help
+```
+
+Ohne Kamera-Index erscheint weiterhin die Kameraauswahl. `--list-cameras` lädt kein Modell herunter. `--start-paused` startet mit deaktivierter Steuerung; `F9` oder `P` im Kamerafenster setzt sie fort. Die Empfindlichkeit muss größer als 0 und höchstens 1 sein. Die Screenshot-Haltedauer ist in Sekunden anzugeben; der Zielordner wird bei Bedarf erstellt. Ohne `--screenshot-dir` werden Screenshots neben dem Programm gespeichert.
+
+Beim Scrollen werden große Erkennungssprünge begrenzt. Screenshots erhalten eindeutige Dateinamen, damit schnell aufeinanderfolgende Aufnahmen einander praktisch nicht überschreiben.
 
 ---
 
@@ -108,6 +128,7 @@ Siehe [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) für häufige Probleme 
 GestureMouse/
 ├── gesture_mouse.py        # Hauptprogramm
 ├── gesture_core.py         # Bewegungs- und Zustandslogik
+├── app_options.py          # Startoptionen
 ├── model_manager.py        # Sicherer Modell-Download
 ├── tests/                  # Hardware-unabhängige Tests
 ├── install_and_run.bat     # Installer + Starter (Windows)

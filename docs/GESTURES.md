@@ -1,6 +1,6 @@
 # Gesten-Referenz
 
-Detaillierte Anleitung zu allen unterstützten Handgesten.
+Detaillierte Anleitung zu allen unterstützten Handgesten. Im Nur-Zeiger-Modus (Taste `M` im Kamerafenster oder Startoption `--pointer-only`) ist nur die Zeigefinger-Bewegung aktiv.
 
 ---
 
@@ -58,7 +58,7 @@ Das Programm nutzt **MediaPipe Hand Landmarker** – ein KI-Modell, das 21 Handp
 
 ### 📸 Screenshot
 - **Tupel:** `(0,1,1,1,0)`
-- **So geht's:** Zeige, Mittel und Ringfinger ausstrecken, Daumen und Pinky eingefaltet. **3 Sekunden halten**.
+- **So geht's:** Zeige, Mittel und Ringfinger ausstrecken, Daumen und Pinky eingefaltet. **standardmäßig 3 Sekunden halten** (konfigurierbar mit `--screenshot-hold`).
 - **Hinweis:** Fortschrittsbalken im Kamerafenster zeigt den Countdown. Screenshot wird neben `gesture_mouse.py` gespeichert.
 
 ---
