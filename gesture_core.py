@@ -36,3 +36,31 @@ def should_release_drag(drag_active, gesture, paused=False):
 
 def gesture_entered(gesture, previous):
     return gesture != previous
+
+
+def allowed_gesture(gesture, pointer_only):
+    """In pointer-only mode no gestures except pointing can trigger actions."""
+    if pointer_only and gesture != "ZEIGE":
+        return "KEINE"
+    return gesture
+
+
+class GestureLatch:
+    """Debounce discrete actions even when recognition temporarily drops out."""
+    def __init__(self):
+        self.last_confirmed = None
+
+    def enter(self, gesture):
+        if gesture == 'KEINE':
+            return False
+        if gesture == self.last_confirmed:
+            return False
+        self.last_confirmed = gesture
+        return True
+
+
+def scroll_steps(delta, speed, limit=5):
+    """Convert vertical motion to a bounded number of wheel notches."""
+    if abs(delta) <= 0.002:
+        return 0
+    return int(math.copysign(min(limit, max(1, round(speed * abs(delta) / 0.1))), -delta))

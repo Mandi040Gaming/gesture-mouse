@@ -23,6 +23,21 @@ class ApplicationTests(unittest.TestCase):
                 with self.subTest(hand=hand, wrist_x=wrist_x):
                     self.assertEqual(app.fingers_up(result)[0], 1)
 
+    def test_screenshot_creates_target_folder_and_unique_names(self):
+        import tempfile
+        from pathlib import Path
+        app = self.app
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / 'new' / 'screenshots'
+            fake_gui = MagicMock()
+            with patch.object(app, 'HAS_GUI', True), patch.object(app, 'pyautogui', fake_gui):
+                first = app.take_screenshot(folder)
+                second = app.take_screenshot(folder)
+            self.assertTrue(folder.is_dir())
+            self.assertNotEqual(first, second)
+            self.assertEqual(first.parent, folder)
+            self.assertEqual(fake_gui.screenshot.return_value.save.call_count, 2)
+
     def test_drag_released_when_detector_raises(self):
         app = self.app
         cap = MagicMock()
